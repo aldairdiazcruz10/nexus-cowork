@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block titulo %}Espacios{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div><h1>Espacios</h1><p>Escritorios, salas de reuniones y oficinas privadas del cowork.</p></div>
+  {% if yo.es_admin %}<button class="btn" onclick="abrirEspacio()">+ Nuevo espacio</button>{% endif %}
+</div>
+
+<div class="espacios-grid">
+{% for e in espacios %}
+  <article class="espacio {{ '' if e.activo else 'inactivo' }}">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+      <span class="etq gris">{{ e.tipo }}</span>
+      {% if not e.activo %}<span class="etq no">Inactivo</span>{% endif %}
+    </div>
+    <h3>{{ e.nombre }}</h3>
+    <div class="meta">👥 {{ e.capacidad }} persona{{ 's' if e.capacidad != 1 }}{% if e.descripcion %} · {{ e.descripcion }}{% endif %}</div>
+    <div class="precio">S/ {{ '%.2f'|format(e.precio_hora) }} <small>/ hora</small></div>
+    <div class="acciones" style="justify-content:flex-start">
+      {% if e.activo %}<a class="btn chico" href="{{ url_for('reservas', espacio=e.id) }}#nueva">Reservar</a>{% endif %}
+      {% if yo.es_admin %}
+        <button class="btn sec chico" onclick='abrirEspacio({{ {"id":e.id,"nombre":e.nombre,"tipo":e.tipo,"capacidad":e.capacidad,"precio_hora":e.precio_hora|float,"descripcion":e.descripcion or ""}|tojson }})'>Editar</button>
+        <form method="post" action="{{ url_for('espacio_estado', eid=e.id) }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="btn chico {{ 'peligro' if e.activo else 'sec' }}">{{ 'Desactivar' if e.activo else 'Activar' }}</button>
+        </form>
+      {% endif %}
+    </div>
+  </article>
+{% else %}
+  <p class="vacio">No hay espacios registrados.</p>
+{% endfor %}
+</div>
+
+{% if yo.es_admin %}
+<dialog id="dlgEspacio">
+  <form method="post" action="{{ url_for('espacio_guardar') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="id" id="e_id">
+    <h2 id="e_titulo">Nuevo espacio</h2>
+    <div class="form-grid">
+      <div class="f ancho"><label>Nombre</label><input name="nombre" id="e_nombre" required maxlength="120"></div>
+      <div class="f"><label>Tipo</label><select name="tipo" id="e_tipo">{% for t in tipos %}<option>{{ t }}</option>{% endfor %}</select></div>
+      <div class="f"><label>Capacidad</label><input type="number" min="1" name="capacidad" id="e_capacidad" value="1"></div>
+      <div class="f"><label>Precio por hora (S/)</label><input type="number" min="0" step="0.5" name="precio_hora" id="e_precio" value="0"></div>
+      <div class="f ancho"><label>Descripción</label><input name="descripcion" id="e_desc" maxlength="255"></div>
+    </div>
+    <div class="pie"><button type="button" class="btn sec" onclick="this.closest('dialog').close()">Cancelar</button><button class="btn">Guardar</button></div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+function abrirEspacio(e){
+  e = e || {id:'',nombre:'',tipo:'Escritorio',capacidad:1,precio_hora:0,descripcion:''};
+  document.getElementById('e_titulo').textContent = e.id ? 'Editar espacio' : 'Nuevo espacio';
+  e_id.value=e.id; e_nombre.value=e.nombre; e_tipo.value=e.tipo; e_capacidad.value=e.capacidad;
+  e_precio.value=e.precio_hora; e_desc.value=e.descripcion;
+  document.getElementById('dlgEspacio').showModal();
+}
+</script>
+{% endblock %}

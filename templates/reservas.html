@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block titulo %}Reservas{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div><h1>Reservas</h1><p>{{ 'Todas las reservas del cowork.' if yo.es_admin else 'Tus reservas de espacios.' }}</p></div>
+  <div class="tabs">
+    <a href="{{ url_for('reservas', ver='proximas') }}" class="{{ 'activo' if filtro == 'proximas' }}">Próximas</a>
+    <a href="{{ url_for('reservas', ver='todas') }}" class="{{ 'activo' if filtro != 'proximas' }}">Historial</a>
+  </div>
+</div>
+
+<section class="bloque" id="nueva">
+  <h2>Nueva reserva</h2>
+  <form method="post" action="{{ url_for('reserva_nueva') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="form-grid">
+      <div class="f"><label>Espacio</label>
+        <select name="espacio_id" required>
+          {% for e in espacios %}<option value="{{ e.id }}" {{ 'selected' if e.id == espacio_sel }}>{{ e.nombre }} — S/ {{ '%.2f'|format(e.precio_hora) }}/h</option>{% endfor %}
+        </select></div>
+      {% if yo.es_admin %}
+      <div class="f"><label>Cliente</label>
+        <select name="usuario_id">{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if u.id == yo.id }}>{{ u.nombre }}</option>{% endfor %}</select></div>
+      {% endif %}
+      <div class="f"><label>Fecha</label><input type="date" name="fecha" min="{{ hoy.isoformat() }}" value="{{ hoy.isoformat() }}" required></div>
+      <div class="f"><label>Desde</label><input type="time" name="hora_inicio" min="07:00" max="22:00" step="900" value="09:00" required></div>
+      <div class="f"><label>Hasta</label><input type="time" name="hora_fin" min="07:00" max="22:00" step="900" value="11:00" required></div>
+      <div class="f ancho"><label>Nota (opcional)</label><input name="nota" maxlength="255" placeholder="Ej.: necesito proyector"></div>
+    </div>
+    <div style="margin-top:18px"><button class="btn">Confirmar reserva</button></div>
+  </form>
+</section>
+
+<section class="bloque">
+  <h2>{{ 'Próximas' if filtro == 'proximas' else 'Historial' }}</h2>
+  {% if reservas %}
+  <div class="tabla-scroll"><table>
+    <thead><tr><th>Fecha</th><th>Horario</th><th>Espacio</th>{% if yo.es_admin %}<th>Cliente</th>{% endif %}<th>Total</th><th>Estado</th><th></th></tr></thead>
+    <tbody>
+    {% for r in reservas %}
+      <tr>
+        <td><b>{{ r.fecha.strftime('%d/%m/%Y') }}</b></td>
+        <td>{{ r.hora_inicio.strftime('%H:%M') }} – {{ r.hora_fin.strftime('%H:%M') }}</td>
+        <td>{{ r.espacio.nombre }}{% if r.nota %}<div style="color:var(--gris);font-size:13px">{{ r.nota }}</div>{% endif %}</td>
+        {% if yo.es_admin %}<td>{{ r.usuario.nombre }}</td>{% endif %}
+        <td>S/ {{ '%.2f'|format(r.total) }}</td>
+        <td>{% if r.estado == 'confirmada' %}<span class="etq ok">Confirmada</span>{% else %}<span class="etq no">Cancelada</span>{% endif %}</td>
+        <td class="acciones">
+          {% if r.estado == 'confirmada' and r.fecha >= hoy %}
+          <form method="post" action="{{ url_for('reserva_cancelar', rid=r.id) }}" onsubmit="return confirm('¿Cancelar esta reserva?')">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="btn peligro chico">Cancelar</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+    <p class="vacio">No hay reservas para mostrar.</p>
+  {% endif %}
+</section>
+{% endblock %}

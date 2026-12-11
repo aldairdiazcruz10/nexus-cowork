@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iniciar sesión · Nexus Cowork</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&family=Ubuntu:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='img/logo.png') }}">
+</head>
+<body>
+<main class="login">
+  <section class="login-hero">
+    <p class="eyebrow">ESPACIOS QUE <span>CONECTAN</span></p>
+    <div>
+      <div class="hero-pill"></div>
+      <h2 class="hero-titulo">Trabaja. Conecta.<br>Crece.</h2>
+      <p class="hero-sub">Un espacio diseñado para impulsar tus proyectos y conectar con personas que suman.</p>
+    </div>
+  </section>
+
+  <section class="login-lado">
+    <div class="tarjeta">
+      <img class="logo" src="{{ url_for('static', filename='img/logo.png') }}" alt="Nexus Cowork">
+      <h1>Iniciar Sesión</h1>
+      <p class="sub">Accede al sistema de gestión de Nexus Cowork</p>
+
+      {% with mensajes = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in mensajes %}<div class="alerta {{ cat }}">{{ msg }}</div>{% endfor %}
+      {% endwith %}
+
+      <form method="post" id="formLogin" novalidate>
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <div class="campo">
+          <label for="identificador">Usuario o correo</label>
+          <div class="input-ico">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+            <input id="identificador" name="identificador" type="text" placeholder="Ingresa tu correo"
+                   value="{{ identificador }}" autocomplete="username" required autofocus>
+          </div>
+        </div>
+        <div class="campo">
+          <label for="password">Contraseña</label>
+          <div class="input-ico">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <input id="password" name="password" type="password" placeholder="Ingresa tu contraseña"
+                   autocomplete="current-password" required>
+            <button type="button" class="ojo" id="verPass" aria-label="Mostrar contraseña">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="fila-opc">
+          <label class="check"><input type="checkbox" name="recordarme" value="1"> Recordarme</label>
+          <a class="link-amarillo" href="{{ url_for('recuperar') }}">¿Olvidaste tu contraseña?</a>
+        </div>
+        <button class="btn-login" type="submit" id="btnEntrar">Iniciar Sesión</button>
+      </form>
+
+      <div class="pie-tarjeta"><b>Nexus Cowork</b>Espacios que conectan ideas</div>
+    </div>
+  </section>
+</main>
+<script>
+  const pass = document.getElementById('password');
+  document.getElementById('verPass').addEventListener('click', e => {
+    const ver = pass.type === 'password';
+    pass.type = ver ? 'text' : 'password';
+    e.currentTarget.setAttribute('aria-label', ver ? 'Ocultar contraseña' : 'Mostrar contraseña');
+  });
+  document.getElementById('formLogin').addEventListener('submit', e => {
+    const id = document.getElementById('identificador');
+    if (!id.value.trim() || !pass.value) { e.preventDefault(); (id.value.trim() ? pass : id).focus(); return; }
+    const b = document.getElementById('btnEntrar'); b.disabled = true; b.textContent = 'Ingresando…';
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block titulo %}Inicio{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div>
+    <h1>¡Hola, {{ yo.nombre.split(' ')[0] }}! 👋</h1>
+    <p>{{ ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'][hoy.weekday()] }}, {{ hoy.strftime('%d/%m/%Y') }} · Bienvenido al panel de Nexus Cowork</p>
+  </div>
+  <a class="btn" href="{{ url_for('reservas') }}#nueva">+ Nueva reserva</a>
+</div>
+
+<div class="stats">
+  <div class="stat destacado"><small>Reservas hoy</small><b>{{ stats.reservas_hoy }}</b></div>
+  <div class="stat"><small>{{ 'Próximas reservas' if yo.es_admin else 'Mis próximas reservas' }}</small><b>{{ stats.proximas }}</b></div>
+  <div class="stat"><small>Espacios activos</small><b>{{ stats.espacios }}</b></div>
+  {% if yo.es_admin %}<div class="stat"><small>Usuarios activos</small><b>{{ stats.usuarios }}</b></div>{% endif %}
+</div>
+
+<div class="dos-col">
+  <section class="bloque">
+    <h2>Próximas reservas <a class="btn sec chico" href="{{ url_for('reservas') }}">Ver todas</a></h2>
+    {% if proximas %}
+    <div class="tabla-scroll"><table>
+      <thead><tr><th>Fecha</th><th>Horario</th><th>Espacio</th>{% if yo.es_admin %}<th>Cliente</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for r in proximas %}
+        <tr>
+          <td><b>{{ r.fecha.strftime('%d/%m') }}</b>{% if r.fecha == hoy %} <span class="etq am">Hoy</span>{% endif %}</td>
+          <td>{{ r.hora_inicio.strftime('%H:%M') }} – {{ r.hora_fin.strftime('%H:%M') }}</td>
+          <td>{{ r.espacio.nombre }}</td>
+          {% if yo.es_admin %}<td>{{ r.usuario.nombre }}</td>{% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}
+      <p class="vacio">No hay reservas próximas. <a class="link-amarillo" href="{{ url_for('reservas') }}">Crea una</a>.</p>
+    {% endif %}
+  </section>
+
+  <section class="bloque">
+    <h2>Disponibilidad de hoy</h2>
+    {% for e in espacios %}
+      <div class="mini-esp">
+        <div><b>{{ e.nombre }}</b><div class="meta" style="color:var(--gris);font-size:13px">{{ e.tipo }} · {{ e.capacidad }} pers.</div></div>
+        {% if e.id in ocupados %}<span class="etq am">Con reservas</span>{% else %}<span class="etq ok">Libre</span>{% endif %}
+      </div>
+    {% else %}
+      <p class="vacio">Aún no hay espacios.</p>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

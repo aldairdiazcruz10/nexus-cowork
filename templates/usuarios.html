@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block titulo %}Usuarios{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div><h1>Usuarios</h1><p>Crea cuentas para miembros y administradores del cowork.</p></div>
+  <button class="btn" onclick="abrirUsuario()">+ Nuevo usuario</button>
+</div>
+
+<section class="bloque">
+  <div class="tabla-scroll"><table>
+    <thead><tr><th>Nombre</th><th>Usuario</th><th>Correo</th><th>Rol</th><th>Último acceso</th><th>Estado</th><th></th></tr></thead>
+    <tbody>
+    {% for u in usuarios %}
+      <tr style="{{ '' if u.activo else 'opacity:.55' }}">
+        <td><div style="display:flex;gap:10px;align-items:center"><div class="avatar" style="width:32px;height:32px;font-size:13px">{{ u.nombre[:1]|upper }}</div><b>{{ u.nombre }}</b></div></td>
+        <td>{{ u.usuario }}</td>
+        <td>{{ u.email }}</td>
+        <td>{% if u.es_admin %}<span class="etq am">Admin</span>{% else %}<span class="etq gris">Miembro</span>{% endif %}</td>
+        <td>{{ u.ultimo_acceso.strftime('%d/%m/%Y %H:%M') if u.ultimo_acceso else '—' }}</td>
+        <td>{% if u.activo %}<span class="etq ok">Activo</span>{% else %}<span class="etq no">Inactivo</span>{% endif %}</td>
+        <td class="acciones">
+          <button class="btn sec chico" onclick='abrirUsuario({{ {"id":u.id,"nombre":u.nombre,"usuario":u.usuario,"email":u.email,"rol":u.rol}|tojson }})'>Editar</button>
+          {% if u.id != yo.id %}
+          <form method="post" action="{{ url_for('usuario_estado', uid=u.id) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="btn chico {{ 'peligro' if u.activo else 'sec' }}">{{ 'Desactivar' if u.activo else 'Activar' }}</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<dialog id="dlgUsuario">
+  <form method="post" action="{{ url_for('usuario_guardar') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="id" id="u_id">
+    <h2 id="u_titulo">Nuevo usuario</h2>
+    <div class="form-grid">
+      <div class="f ancho"><label>Nombre completo</label><input name="nombre" id="u_nombre" required maxlength="120"></div>
+      <div class="f"><label>Usuario</label><input name="usuario" id="u_usuario" required maxlength="60" autocomplete="off"></div>
+      <div class="f"><label>Rol</label><select name="rol" id="u_rol"><option value="miembro">Miembro</option><option value="admin">Administrador</option></select></div>
+      <div class="f ancho"><label>Correo</label><input type="email" name="email" id="u_email" required maxlength="160"></div>
+      <div class="f ancho"><label id="u_pass_lbl">Contraseña (mín. 8 caracteres)</label><input type="password" name="password" id="u_pass" minlength="8" autocomplete="new-password"></div>
+    </div>
+    <div class="pie"><button type="button" class="btn sec" onclick="this.closest('dialog').close()">Cancelar</button><button class="btn">Guardar</button></div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+function abrirUsuario(u){
+  const nuevo = !u; u = u || {id:'',nombre:'',usuario:'',email:'',rol:'miembro'};
+  u_titulo.textContent = nuevo ? 'Nuevo usuario' : 'Editar usuario';
+  u_id.value=u.id; u_nombre.value=u.nombre; u_usuario.value=u.usuario; u_email.value=u.email; u_rol.value=u.rol;
+  u_pass.value=''; u_pass.required = nuevo;
+  u_pass_lbl.textContent = nuevo ? 'Contraseña (mín. 8 caracteres)' : 'Nueva contraseña (déjala vacía para no cambiarla)';
+  dlgUsuario.showModal();
+}
+</script>
+{% endblock %}
