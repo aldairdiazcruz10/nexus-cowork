@@ -8,8 +8,8 @@
 </head>
 <body>
 <main class="login-lado" style="min-height:100vh">
-  <div class="tarjeta" style="max-width:480px;text-align:center">
-    <h1 style="font-size:64px">{{ e.code }}</h1>
+  <div class="tarjeta" style="max-width:400px;text-align:center">
+    <h1 style="font-size:48px">{{ e.code }}</h1>
     <p class="sub">{{ e.description if e.code == 400 else ('No tienes permiso para esto.' if e.code == 403 else 'La página que buscas no existe.') }}</p>
     <a class="btn" href="{{ url_for('inicio') }}">Volver al inicio</a>
   </div>

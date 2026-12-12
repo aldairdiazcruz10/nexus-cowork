@@ -10,55 +10,58 @@ a{color:inherit}
 button{font:inherit;cursor:pointer}
 
 /* ------------------------------------------------ LOGIN */
-.login{display:grid;grid-template-columns:1fr 1fr;min-height:100vh;border-top:6px solid var(--verde)}
+.login{display:grid;grid-template-columns:1.1fr 1fr;min-height:100vh;border-top:3px solid var(--verde)}
 .login-hero{position:relative;background:#222 url("../img/fondo.jpg") center/cover no-repeat;color:#fff;
-  display:flex;flex-direction:column;justify-content:space-between;padding:48px 90px 56px;overflow:hidden}
-.login-hero::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.35),rgba(0,0,0,.15) 40%,rgba(0,0,0,.7))}
+  display:flex;flex-direction:column;justify-content:space-between;padding:40px 56px 48px;overflow:hidden}
+.login-hero::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,10,12,.45),rgba(10,10,12,.2) 45%,rgba(10,10,12,.78))}
 .login-hero>*{position:relative}
-.eyebrow{font-weight:800;letter-spacing:.28em;font-size:15px}
+.eyebrow{font-weight:700;letter-spacing:.24em;font-size:11px;opacity:.9}
 .eyebrow span{color:var(--amarillo)}
-.hero-pill{width:246px;height:40px;border-radius:30px;background:var(--amarillo);margin-bottom:28px}
-.hero-titulo{font-size:clamp(40px,4.2vw,62px);font-weight:700;line-height:1.08;letter-spacing:-.02em}
-.hero-sub{font-size:20px;margin-top:14px;opacity:.95;max-width:560px}
-.login-lado{display:flex;align-items:center;justify-content:center;padding:40px 24px;
-  background:radial-gradient(circle at 100% 0,rgba(255,200,0,.14),transparent 40%),var(--fondo)}
-.tarjeta{width:100%;max-width:636px;background:#fff;border-radius:28px;padding:56px 60px 36px;
-  box-shadow:0 20px 60px rgba(22,24,29,.08)}
-.tarjeta .logo{display:block;margin:0 auto 36px;width:300px;max-width:80%}
-.tarjeta h1{text-align:center;font-size:36px;font-weight:700}
-.tarjeta .sub{text-align:center;color:var(--gris);font-size:17px;margin:10px 0 40px}
-.campo{margin-bottom:28px}
-.campo label{display:block;font-weight:800;font-size:15px;margin-bottom:12px}
+.hero-pill{width:44px;height:4px;border-radius:4px;background:var(--amarillo);margin-bottom:18px}
+.hero-titulo{font-size:clamp(28px,2.6vw,40px);font-weight:700;line-height:1.15;letter-spacing:-.01em}
+.hero-sub{font-size:15px;line-height:1.55;margin-top:12px;opacity:.82;max-width:420px}
+.login-lado{display:flex;align-items:center;justify-content:center;padding:32px 20px;
+  background:radial-gradient(circle at 100% 0,rgba(255,200,0,.10),transparent 45%),var(--fondo)}
+.tarjeta{width:100%;max-width:400px;background:#fff;border-radius:18px;padding:36px 36px 24px;
+  box-shadow:0 1px 2px rgba(22,24,29,.04),0 8px 28px rgba(22,24,29,.06);border:1px solid #edf0f4}
+.tarjeta .logo{display:block;margin:0 auto 22px;width:150px;mix-blend-mode:multiply}
+.tarjeta h1{text-align:center;font-size:22px;font-weight:700}
+.tarjeta .sub{text-align:center;color:var(--gris);font-size:13.5px;margin:6px 0 26px}
+.campo{margin-bottom:16px}
+.campo label{display:block;font-weight:700;font-size:12.5px;margin-bottom:6px;color:#2b2f36}
 .input-ico{position:relative}
-.input-ico svg.ico{position:absolute;left:20px;top:50%;transform:translateY(-50%);width:22px;height:22px;color:#6b7280}
-.input-ico input{width:100%;height:70px;border:1.5px solid var(--borde);border-radius:14px;background:#f8fafc;
-  padding:0 64px 0 60px;font-size:18px;font-family:inherit;color:var(--negro);transition:.15s}
-.input-ico input::placeholder{color:#8b93a1}
-.input-ico input:focus{outline:none;border-color:var(--amarillo);background:#fff;box-shadow:0 0 0 4px rgba(255,200,0,.18)}
-.ojo{position:absolute;right:16px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;border-radius:10px;
-  background:var(--amarillo);display:grid;place-items:center;color:#7a5a00}
-.ojo svg{width:22px;height:22px}
-.fila-opc{display:flex;justify-content:space-between;align-items:center;margin:-4px 0 30px;font-size:16px}
-.check{display:flex;align-items:center;gap:12px;cursor:pointer;color:#374151}
-.check input{width:20px;height:20px;accent-color:var(--amarillo-osc)}
-.link-amarillo{color:var(--amarillo-txt);font-weight:800;text-decoration:none}
+.input-ico svg.ico{position:absolute;left:13px;top:50%;transform:translateY(-50%);width:17px;height:17px;color:#9aa1ad}
+.input-ico input{width:100%;height:44px;border:1px solid var(--borde);border-radius:10px;background:#fbfcfd;
+  padding:0 44px 0 40px;font-size:14px;font-family:inherit;color:var(--negro);transition:border-color .15s,box-shadow .15s}
+.input-ico input::placeholder{color:#a3a9b4}
+.input-ico input:focus{outline:none;border-color:var(--amarillo-osc);background:#fff;box-shadow:0 0 0 3px rgba(255,200,0,.18)}
+.ojo{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:8px;
+  background:transparent;display:grid;place-items:center;color:#9aa1ad}
+.ojo:hover{background:#f2f4f7;color:var(--negro)}
+.ojo svg{width:17px;height:17px}
+.fila-opc{display:flex;justify-content:space-between;align-items:center;margin:4px 0 20px;font-size:13px}
+.check{display:flex;align-items:center;gap:8px;cursor:pointer;color:#4b5260}
+.check input{width:15px;height:15px;accent-color:var(--amarillo-osc)}
+.link-amarillo{color:var(--amarillo-txt);font-weight:700;text-decoration:none}
 .link-amarillo:hover{text-decoration:underline}
-.btn-login{width:100%;height:72px;border:0;border-radius:14px;background:var(--amarillo);font-weight:800;font-size:20px;
-  font-family:"Ubuntu",sans-serif;color:var(--negro);box-shadow:0 10px 24px rgba(255,200,0,.35);transition:.15s}
-.btn-login:hover{background:var(--amarillo-osc);transform:translateY(-1px)}
-.btn-login:disabled{opacity:.7;transform:none}
-.pie-tarjeta{border-top:1px solid var(--borde);margin-top:38px;padding-top:28px;text-align:center;font-size:15px;color:var(--gris)}
-.pie-tarjeta b{color:var(--negro);padding-right:16px;margin-right:16px;border-right:1px solid var(--borde)}
+.btn-login{width:100%;height:44px;border:0;border-radius:10px;background:var(--amarillo);font-weight:700;font-size:14.5px;
+  font-family:"Ubuntu",sans-serif;color:var(--negro);transition:background .15s,transform .15s}
+.btn-login:hover{background:var(--amarillo-osc)}
+.btn-login:active{transform:scale(.99)}
+.btn-login:disabled{opacity:.7}
+.pie-tarjeta{border-top:1px solid #eef0f4;margin-top:24px;padding-top:16px;text-align:center;font-size:12px;color:var(--gris)}
+.pie-tarjeta b{color:var(--negro);font-weight:700;padding-right:10px;margin-right:10px;border-right:1px solid var(--borde)}
 
-.alerta{padding:14px 18px;border-radius:12px;margin-bottom:22px;font-weight:600;font-size:15px;display:flex;gap:10px;align-items:center}
+.alerta{padding:10px 14px;border-radius:10px;margin-bottom:16px;font-weight:600;font-size:13px;display:flex;gap:10px;align-items:center}
 .alerta.error{background:#fdecec;color:#a12a2a;border:1px solid #f6caca}
 .alerta.ok{background:#e9f7ef;color:#1d6b40;border:1px solid #c4e9d3}
 
-@media (max-width:980px){
+@media (max-width:900px){
   .login{grid-template-columns:1fr}
-  .login-hero{min-height:280px;padding:32px}
-  .hero-titulo{font-size:38px}
-  .tarjeta{padding:40px 26px 28px}
+  .login-hero{min-height:200px;padding:24px 24px 28px}
+  .hero-titulo{font-size:26px}
+  .hero-sub{display:none}
+  .tarjeta{padding:28px 22px 20px}
 }
 
 /* ------------------------------------------------ APP */
