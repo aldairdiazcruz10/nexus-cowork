@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_iconos.html" import icono %}
 {% block titulo %}Inicio{% endblock %}
 {% block contenido %}
 <div class="cabecera">
@@ -42,7 +43,8 @@
     <h2>Disponibilidad de hoy</h2>
     {% for e in espacios %}
       <div class="mini-esp">
-        <div><b>{{ e.nombre }}</b><div class="meta" style="color:var(--gris);font-size:13px">{{ e.tipo }} · {{ e.capacidad }} pers.</div></div>
+        {{ icono(e.tipo) }}
+        <div class="mini-txt"><b>{{ e.nombre }}</b><small>{{ e.capacidad }} {{ 'persona' if e.capacidad == 1 else 'personas' }} · {{ {'hora':'por hora','dia':'por día','mes':'mensual'}[e.modalidad] }}</small></div>
         {% if e.id in ocupados %}<span class="etq am">Con reservas</span>{% else %}<span class="etq ok">Libre</span>{% endif %}
       </div>
     {% else %}

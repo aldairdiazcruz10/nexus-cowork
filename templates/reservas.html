@@ -16,7 +16,7 @@
     <div class="form-grid">
       <div class="f"><label>Espacio</label>
         <select name="espacio_id" required>
-          {% for e in espacios %}<option value="{{ e.id }}" {{ 'selected' if e.id == espacio_sel }}>{{ e.nombre }} — S/ {{ '%.2f'|format(e.precio_hora) }}/h</option>{% endfor %}
+          {% for e in espacios %}<option value="{{ e.id }}" {{ 'selected' if e.id == espacio_sel }}>{{ e.nombre }}{% if e.precio_txt %} — {{ e.precio_txt }}/{{ e.unidad }}{% endif %}</option>{% endfor %}
         </select></div>
       {% if yo.es_admin %}
       <div class="f"><label>Cliente</label>
@@ -43,7 +43,7 @@
         <td>{{ r.hora_inicio.strftime('%H:%M') }} – {{ r.hora_fin.strftime('%H:%M') }}</td>
         <td>{{ r.espacio.nombre }}{% if r.nota %}<div style="color:var(--gris);font-size:13px">{{ r.nota }}</div>{% endif %}</td>
         {% if yo.es_admin %}<td>{{ r.usuario.nombre }}</td>{% endif %}
-        <td>S/ {{ '%.2f'|format(r.total) }}</td>
+        <td>{{ 'S/ %.2f'|format(r.total) if r.total else '—' }}</td>
         <td>{% if r.estado == 'confirmada' %}<span class="etq ok">Confirmada</span>{% else %}<span class="etq no">Cancelada</span>{% endif %}</td>
         <td class="acciones">
           {% if r.estado == 'confirmada' and r.fecha >= hoy %}

@@ -56,9 +56,23 @@ class Espacio(db.Model):
     nombre = db.Column(db.String(120), nullable=False)
     tipo = db.Column(db.String(40), nullable=False)  # Escritorio | Sala de reuniones | Oficina privada
     capacidad = db.Column(db.Integer, nullable=False, default=1)
-    precio_hora = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    precio_hora = db.Column(db.Numeric(10, 2), nullable=False, default=0)  # precio por unidad de la modalidad
+    modalidad = db.Column(db.String(10), nullable=False, default="hora")  # hora | dia | mes
     descripcion = db.Column(db.String(255))
     activo = db.Column(db.Boolean, nullable=False, default=True)
+
+    @property
+    def unidad(self):
+        return MODALIDADES.get(self.modalidad, "hora")
+
+    @property
+    def reservable(self):
+        return self.modalidad in ("hora", "dia")
+
+    @property
+    def precio_txt(self):
+        p = float(self.precio_hora or 0)
+        return f"S/ {p:,.2f}" if p > 0 else None
 
 
 class Reserva(db.Model):
@@ -84,10 +98,27 @@ class Reserva(db.Model):
 
     @property
     def total(self):
-        return float(self.espacio.precio_hora) * self.horas
+        p = float(self.espacio.precio_hora or 0)
+        return p * self.horas if self.espacio.modalidad == "hora" else p
 
 
-TIPOS_ESPACIO = ["Escritorio", "Sala de reuniones", "Oficina privada"]
+TIPOS_ESPACIO = ["Sala de reuniones", "Auditorio", "Oficina privada", "Oficina virtual",
+                 "Escritorio fijo", "Escritorio flex", "Espacio flex", "Zona flex taller", "Convenio"]
+MODALIDADES = {"hora": "hora", "dia": "día", "mes": "mes"}
+
+ESPACIOS_NEXUS = [
+    # nombre, tipo, capacidad, modalidad, descripción
+    ("Sala de reuniones", "Sala de reuniones", 10, "hora", "Sala equipada para 10 personas"),
+    ("Auditorio", "Auditorio", 60, "hora", "Eventos, charlas y capacitaciones"),
+    ("Oficina privada", "Oficina privada", 4, "mes", "Oficina cerrada para tu equipo"),
+    ("Oficina 204", "Oficina privada", 4, "mes", "Oficina privada en el 2.º piso"),
+    ("Oficina virtual", "Oficina virtual", 1, "mes", "Domicilio fiscal y recepción de correspondencia"),
+    ("Escritorio fijo", "Escritorio fijo", 1, "mes", "Tu escritorio asignado todos los días"),
+    ("Escritorio flex", "Escritorio flex", 1, "dia", "Cualquier escritorio libre de la zona compartida"),
+    ("Espacio flex", "Espacio flex", 1, "dia", "Acceso a las áreas comunes de trabajo"),
+    ("Zona flex taller", "Zona flex taller", 20, "hora", "Área abierta para talleres y dinámicas"),
+    ("Convenio", "Convenio", 1, "mes", "Plan para empresas e instituciones en convenio"),
+]
 
 
 # ---------------------------------------------------------------- utilidades
@@ -98,6 +129,15 @@ def csrf_token():
 
 
 app.jinja_env.globals["csrf_token"] = csrf_token
+
+
+def slug(txt):
+    import unicodedata
+    t = unicodedata.normalize("NFKD", txt or "").encode("ascii", "ignore").decode().lower()
+    return "-".join(t.split())
+
+
+app.jinja_env.filters["slug"] = slug
 
 
 @app.before_request
@@ -210,7 +250,8 @@ def panel():
         "usuarios": Usuario.query.filter_by(activo=True).count(),
     }
     ocupados = {r.espacio_id for r in reservas_hoy.all()}
-    espacios = Espacio.query.filter_by(activo=True).order_by(Espacio.tipo, Espacio.nombre).all()
+    espacios = [e for e in Espacio.query.filter_by(activo=True).order_by(Espacio.nombre).all()
+                if e.reservable]
     return render_template("panel.html", proximas=proximas, stats=stats,
                            espacios=espacios, ocupados=ocupados)
 
@@ -219,10 +260,13 @@ def panel():
 @app.route("/espacios")
 @login_requerido
 def espacios():
-    lista = Espacio.query.order_by(Espacio.activo.desc(), Espacio.tipo, Espacio.nombre).all()
+    orden = {"hora": 0, "dia": 1, "mes": 2}
+    lista = sorted(Espacio.query.all(),
+                   key=lambda e: (not e.activo, orden.get(e.modalidad, 3), e.nombre))
     if not g.usuario.es_admin:
         lista = [e for e in lista if e.activo]
-    return render_template("espacios.html", espacios=lista, tipos=TIPOS_ESPACIO)
+    return render_template("espacios.html", espacios=lista, tipos=TIPOS_ESPACIO,
+                           modalidades=MODALIDADES)
 
 
 @app.route("/espacios/guardar", methods=["POST"])
@@ -238,6 +282,7 @@ def espacio_guardar():
         e.tipo = f["tipo"] if f["tipo"] in TIPOS_ESPACIO else TIPOS_ESPACIO[0]
         e.capacidad = max(1, int(f.get("capacidad") or 1))
         e.precio_hora = max(0, float(f.get("precio_hora") or 0))
+        e.modalidad = f.get("modalidad") if f.get("modalidad") in MODALIDADES else "hora"
         e.descripcion = f.get("descripcion", "").strip()[:255]
     except (KeyError, ValueError):
         flash("Revisa los datos del espacio.", "error")
@@ -276,7 +321,8 @@ def reservas():
     else:
         q = q.order_by(Reserva.fecha.desc(), Reserva.hora_inicio.desc())
     lista = q.limit(300).all()
-    espacios = Espacio.query.filter_by(activo=True).order_by(Espacio.tipo, Espacio.nombre).all()
+    espacios = [e for e in Espacio.query.filter_by(activo=True).order_by(Espacio.nombre).all()
+                if e.reservable]
     usuarios = Usuario.query.filter_by(activo=True).order_by(Usuario.nombre).all() \
         if g.usuario.es_admin else []
     return render_template("reservas.html", reservas=lista, espacios=espacios,
@@ -300,6 +346,8 @@ def reserva_nueva():
         uid = int(f["usuario_id"])
     if not espacio or not espacio.activo:
         flash("Ese espacio no está disponible.", "error")
+    elif not espacio.reservable:
+        flash(f"{espacio.nombre} es un plan mensual y no se reserva por horario.", "error")
     elif fecha < date.today():
         flash("No puedes reservar en una fecha pasada.", "error")
     elif fin <= ini:
@@ -427,6 +475,10 @@ def error(e):
 def inicializar():
     with app.app_context():
         db.create_all()
+        if db.engine.dialect.name == "postgresql":
+            db.session.execute(db.text(
+                "ALTER TABLE espacios ADD COLUMN IF NOT EXISTS modalidad VARCHAR(10) NOT NULL DEFAULT 'hora'"))
+            db.session.commit()
         if not Usuario.query.first():
             admin = Usuario(nombre="Administrador",
                             usuario=os.environ.get("ADMIN_USER", "admin"),
@@ -435,18 +487,8 @@ def inicializar():
             admin.set_password(os.environ.get("ADMIN_PASSWORD", "admin12345"))
             db.session.add(admin)
         if not Espacio.query.first():
-            db.session.add_all([
-                Espacio(nombre="Escritorio Flex 01", tipo="Escritorio", capacidad=1, precio_hora=8,
-                        descripcion="Zona abierta, junto a la ventana"),
-                Espacio(nombre="Escritorio Flex 02", tipo="Escritorio", capacidad=1, precio_hora=8,
-                        descripcion="Zona abierta"),
-                Espacio(nombre="Sala Conecta", tipo="Sala de reuniones", capacidad=8, precio_hora=45,
-                        descripcion="TV 55\", pizarra y videoconferencia"),
-                Espacio(nombre="Sala Crece", tipo="Sala de reuniones", capacidad=4, precio_hora=30,
-                        descripcion="Ideal para entrevistas y llamadas"),
-                Espacio(nombre="Oficina Privada A", tipo="Oficina privada", capacidad=4, precio_hora=60,
-                        descripcion="Con llave y almacenamiento"),
-            ])
+            db.session.add_all([Espacio(nombre=n, tipo=t, capacidad=c, modalidad=m, descripcion=d)
+                                for n, t, c, m, d in ESPACIOS_NEXUS])
         db.session.commit()
 
 

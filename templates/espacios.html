@@ -1,30 +1,55 @@
 {% extends "base.html" %}
+{% from "_iconos.html" import icono %}
 {% block titulo %}Espacios{% endblock %}
 {% block contenido %}
 <div class="cabecera">
-  <div><h1>Espacios</h1><p>Escritorios, salas de reuniones y oficinas privadas del cowork.</p></div>
+  <div><h1>Espacios</h1><p>{{ espacios|selectattr('activo')|list|length }} espacios disponibles en Nexus Cowork</p></div>
   {% if yo.es_admin %}<button class="btn" onclick="abrirEspacio()">+ Nuevo espacio</button>{% endif %}
+</div>
+
+<div class="filtros" role="tablist">
+  <button class="chip activo" data-f="todos">Todos</button>
+  <button class="chip" data-f="reservable">Por hora / día</button>
+  <button class="chip" data-f="mes">Planes mensuales</button>
 </div>
 
 <div class="espacios-grid">
 {% for e in espacios %}
-  <article class="espacio {{ '' if e.activo else 'inactivo' }}">
-    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-      <span class="etq gris">{{ e.tipo }}</span>
-      {% if not e.activo %}<span class="etq no">Inactivo</span>{% endif %}
-    </div>
-    <h3>{{ e.nombre }}</h3>
-    <div class="meta">👥 {{ e.capacidad }} persona{{ 's' if e.capacidad != 1 }}{% if e.descripcion %} · {{ e.descripcion }}{% endif %}</div>
-    <div class="precio">S/ {{ '%.2f'|format(e.precio_hora) }} <small>/ hora</small></div>
-    <div class="acciones" style="justify-content:flex-start">
-      {% if e.activo %}<a class="btn chico" href="{{ url_for('reservas', espacio=e.id) }}#nueva">Reservar</a>{% endif %}
+  <article class="espacio {{ '' if e.activo else 'inactivo' }}" data-modo="{{ 'reservable' if e.reservable else 'mes' }}">
+    <div class="esp-top">
+      {{ icono(e.tipo) }}
+      <div class="esp-tit">
+        <h3>{{ e.nombre }}</h3>
+        {% if e.tipo != e.nombre %}<span class="esp-tipo">{{ e.tipo }}</span>{% endif %}
+        {% if not e.activo %}<span class="etq no">Inactivo</span>{% endif %}
+      </div>
+      <div class="acciones esp-admin">
       {% if yo.es_admin %}
-        <button class="btn sec chico" onclick='abrirEspacio({{ {"id":e.id,"nombre":e.nombre,"tipo":e.tipo,"capacidad":e.capacidad,"precio_hora":e.precio_hora|float,"descripcion":e.descripcion or ""}|tojson }})'>Editar</button>
-        <form method="post" action="{{ url_for('espacio_estado', eid=e.id) }}">
-          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-          <button class="btn chico {{ 'peligro' if e.activo else 'sec' }}">{{ 'Desactivar' if e.activo else 'Activar' }}</button>
-        </form>
-      {% endif %}
+          <button class="btn-ico" title="Editar" aria-label="Editar {{ e.nombre }}" onclick='abrirEspacio({{ {"id":e.id,"nombre":e.nombre,"tipo":e.tipo,"capacidad":e.capacidad,"precio_hora":e.precio_hora|float,"modalidad":e.modalidad,"descripcion":e.descripcion or ""}|tojson }})'>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
+          <form method="post" action="{{ url_for('espacio_estado', eid=e.id) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="btn-ico" title="{{ 'Desactivar' if e.activo else 'Activar' }}" aria-label="{{ 'Desactivar' if e.activo else 'Activar' }} {{ e.nombre }}">
+              {% if e.activo %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>
+              {% else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12l5 5 9-10"/></svg>{% endif %}
+            </button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+    {% if e.descripcion %}<p class="esp-desc">{{ e.descripcion }}</p>{% endif %}
+    <div class="esp-meta">
+      <span title="Capacidad"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-5.5 6-5.5s6 2 6 5.5M16 4.5a3.5 3.5 0 0 1 0 7M21 20c0-3-1.7-5-4-5.4"/></svg>{{ e.capacidad }} {{ 'persona' if e.capacidad == 1 else 'personas' }}</span>
+      <span class="etq {{ 'am' if e.reservable else 'gris' }}">{{ {'hora':'Por hora','dia':'Por día','mes':'Mensual'}[e.modalidad] }}</span>
+    </div>
+    <div class="esp-pie">
+      <div class="precio">
+        {% if e.precio_txt %}{{ e.precio_txt }} <small>/ {{ e.unidad }}</small>{% else %}<small>Precio por definir</small>{% endif %}
+      </div>
+      <div class="acciones">
+        {% if e.activo and e.reservable %}<a class="btn chico" href="{{ url_for('reservas', espacio=e.id) }}#nueva">Reservar</a>
+        {% elif e.activo %}<span class="esp-nota">Consulta en recepción</span>{% endif %}
+      </div>
     </div>
   </article>
 {% else %}
@@ -42,9 +67,11 @@
       <div class="f ancho"><label>Nombre</label><input name="nombre" id="e_nombre" required maxlength="120"></div>
       <div class="f"><label>Tipo</label><select name="tipo" id="e_tipo">{% for t in tipos %}<option>{{ t }}</option>{% endfor %}</select></div>
       <div class="f"><label>Capacidad</label><input type="number" min="1" name="capacidad" id="e_capacidad" value="1"></div>
-      <div class="f"><label>Precio por hora (S/)</label><input type="number" min="0" step="0.5" name="precio_hora" id="e_precio" value="0"></div>
+      <div class="f"><label>Se cobra por</label><select name="modalidad" id="e_modalidad">{% for k, v in modalidades.items() %}<option value="{{ k }}">{{ v|capitalize }}</option>{% endfor %}</select></div>
+      <div class="f"><label>Precio (S/) · 0 = por definir</label><input type="number" min="0" step="0.5" name="precio_hora" id="e_precio" value="0"></div>
       <div class="f ancho"><label>Descripción</label><input name="descripcion" id="e_desc" maxlength="255"></div>
     </div>
+    <p class="ayuda">Los espacios por hora o por día se pueden reservar en el calendario. Los mensuales se muestran como planes.</p>
     <div class="pie"><button type="button" class="btn sec" onclick="this.closest('dialog').close()">Cancelar</button><button class="btn">Guardar</button></div>
   </form>
 </dialog>
@@ -52,11 +79,17 @@
 {% endblock %}
 {% block scripts %}
 <script>
+document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+  document.querySelectorAll('.chip').forEach(x => x.classList.toggle('activo', x === c));
+  document.querySelectorAll('.espacio').forEach(e => {
+    e.hidden = !(c.dataset.f === 'todos' || e.dataset.modo === c.dataset.f);
+  });
+}));
 function abrirEspacio(e){
-  e = e || {id:'',nombre:'',tipo:'Escritorio',capacidad:1,precio_hora:0,descripcion:''};
+  e = e || {id:'',nombre:'',tipo:'Sala de reuniones',capacidad:1,precio_hora:0,modalidad:'hora',descripcion:''};
   document.getElementById('e_titulo').textContent = e.id ? 'Editar espacio' : 'Nuevo espacio';
   e_id.value=e.id; e_nombre.value=e.nombre; e_tipo.value=e.tipo; e_capacidad.value=e.capacidad;
-  e_precio.value=e.precio_hora; e_desc.value=e.descripcion;
+  e_precio.value=e.precio_hora; e_modalidad.value=e.modalidad; e_desc.value=e.descripcion;
   document.getElementById('dlgEspacio').showModal();
 }
 </script>
