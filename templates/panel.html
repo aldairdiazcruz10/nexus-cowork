@@ -7,7 +7,7 @@
     <h1>¡Hola, {{ yo.nombre.split(' ')[0] }}! 👋</h1>
     <p>{{ ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'][hoy.weekday()] }}, {{ hoy.strftime('%d/%m/%Y') }} · Bienvenido al panel de Nexus Cowork</p>
   </div>
-  <a class="btn" href="{{ url_for('reservas') }}#nueva">+ Nueva reserva</a>
+  <a class="btn" href="{{ url_for('reservas', crear=1) }}">+ Nueva reserva</a>
 </div>
 
 <div class="stats">
@@ -19,7 +19,7 @@
 
 <div class="dos-col">
   <section class="bloque">
-    <h2>Próximas reservas <a class="btn sec chico" href="{{ url_for('reservas') }}">Ver todas</a></h2>
+    <h2>Próximas reservas <a class="btn sec chico" href="{{ url_for('reservas_lista') }}">Ver todas</a></h2>
     {% if proximas %}
     <div class="tabla-scroll"><table>
       <thead><tr><th>Fecha</th><th>Horario</th><th>Espacio</th>{% if yo.es_admin %}<th>Cliente</th>{% endif %}</tr></thead>
@@ -35,7 +35,7 @@
       </tbody>
     </table></div>
     {% else %}
-      <p class="vacio">No hay reservas próximas. <a class="link-amarillo" href="{{ url_for('reservas') }}">Crea una</a>.</p>
+      <p class="vacio">No hay reservas próximas. <a class="link-amarillo" href="{{ url_for('reservas', crear=1) }}">Crea una</a>.</p>
     {% endif %}
   </section>
 

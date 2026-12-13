@@ -151,7 +151,7 @@ def cargar_usuario_y_csrf():
         else:
             session.pop("uid", None)
     if request.method == "POST":
-        token = request.form.get("_csrf")
+        token = request.form.get("_csrf") or request.headers.get("X-CSRF")
         if not token or token != session.get("_csrf"):
             abort(400, "Token de seguridad inválido. Recarga la página.")
 
@@ -308,9 +308,85 @@ def espacio_estado(eid):
 
 
 # ---------------------------------------------------------------- reservas
+COLORES_TIPO = {
+    "Sala de reuniones": "#E0A800", "Auditorio": "#7C5CE0", "Oficina privada": "#3B78E7",
+    "Oficina virtual": "#139C8F", "Escritorio fijo": "#2E9E5B", "Escritorio flex": "#E8710A",
+    "Espacio flex": "#D6457E", "Zona flex taller": "#D93A3A", "Convenio": "#5F6368",
+}
+
+
+def espacios_reservables():
+    return [e for e in Espacio.query.filter_by(activo=True).order_by(Espacio.nombre).all()
+            if e.reservable]
+
+
+def validar_reserva(espacio, fecha, ini, fin, excluir_id=None):
+    """Devuelve un mensaje de error o None si la reserva es válida."""
+    if not espacio or not espacio.activo:
+        return "Ese espacio no está disponible."
+    if not espacio.reservable:
+        return f"{espacio.nombre} es un plan mensual y no se reserva por horario."
+    if fin <= ini:
+        return "La hora de fin debe ser posterior a la de inicio."
+    if ini < time(7) or fin > time(22):
+        return "El horario de atención es de 07:00 a 22:00."
+    if datetime.combine(fecha, ini) < datetime.now() - timedelta(minutes=5):
+        return "No puedes reservar en una fecha u hora que ya pasó."
+    q = Reserva.query.filter(
+        Reserva.espacio_id == espacio.id, Reserva.fecha == fecha,
+        Reserva.estado == "confirmada",
+        Reserva.hora_inicio < fin, Reserva.hora_fin > ini)
+    if excluir_id:
+        q = q.filter(Reserva.id != excluir_id)
+    choque = q.first()
+    if choque:
+        return (f"{espacio.nombre} ya está reservado de "
+                f"{choque.hora_inicio:%H:%M} a {choque.hora_fin:%H:%M} ese día.")
+    return None
+
+
+def leer_datos_reserva(d):
+    espacio = db.session.get(Espacio, int(d["espacio_id"]))
+    fecha = datetime.strptime(d["fecha"], "%Y-%m-%d").date()
+    return espacio, fecha, parse_hora(d["hora_inicio"]), parse_hora(d["hora_fin"])
+
+
+def reserva_json(r):
+    propia = r.usuario_id == g.usuario.id
+    ver_todo = propia or g.usuario.es_admin
+    return {
+        "id": r.id, "fecha": r.fecha.isoformat(),
+        "inicio": r.hora_inicio.strftime("%H:%M"), "fin": r.hora_fin.strftime("%H:%M"),
+        "espacio_id": r.espacio_id, "espacio": r.espacio.nombre, "tipo": r.espacio.tipo,
+        "color": COLORES_TIPO.get(r.espacio.tipo, "#5F6368"),
+        "cliente": r.usuario.nombre if ver_todo else None,
+        "usuario_id": r.usuario_id if ver_todo else None,
+        "nota": r.nota if ver_todo else None,
+        "total": round(r.total, 2) if ver_todo else None,
+        "propia": propia, "editable": ver_todo,
+        "titulo": (r.usuario.nombre if g.usuario.es_admin and not propia else
+                   ("Mi reserva" if propia else "Reservado")),
+    }
+
+
 @app.route("/reservas")
 @login_requerido
 def reservas():
+    espacios = espacios_reservables()
+    usuarios = Usuario.query.filter_by(activo=True).order_by(Usuario.nombre).all() \
+        if g.usuario.es_admin else []
+    datos_esp = [{"id": e.id, "nombre": e.nombre, "tipo": e.tipo, "capacidad": e.capacidad,
+                  "modalidad": e.modalidad, "precio": float(e.precio_hora or 0),
+                  "color": COLORES_TIPO.get(e.tipo, "#5F6368")} for e in espacios]
+    datos_usr = [{"id": u.id, "nombre": u.nombre} for u in usuarios]
+    return render_template("calendario.html", espacios=datos_esp, usuarios=datos_usr,
+                           espacio_sel=request.args.get("espacio", type=int),
+                           crear=request.args.get("crear") == "1")
+
+
+@app.route("/reservas/lista")
+@login_requerido
+def reservas_lista():
     filtro = request.args.get("ver", "proximas")
     q = Reserva.query
     if not g.usuario.es_admin:
@@ -320,55 +396,91 @@ def reservas():
         q = q.order_by(Reserva.fecha, Reserva.hora_inicio)
     else:
         q = q.order_by(Reserva.fecha.desc(), Reserva.hora_inicio.desc())
-    lista = q.limit(300).all()
-    espacios = [e for e in Espacio.query.filter_by(activo=True).order_by(Espacio.nombre).all()
-                if e.reservable]
-    usuarios = Usuario.query.filter_by(activo=True).order_by(Usuario.nombre).all() \
-        if g.usuario.es_admin else []
-    return render_template("reservas.html", reservas=lista, espacios=espacios,
-                           usuarios=usuarios, filtro=filtro,
-                           espacio_sel=request.args.get("espacio", type=int))
+    return render_template("reservas.html", reservas=q.limit(300).all(), filtro=filtro)
 
 
-@app.route("/reservas/nueva", methods=["POST"])
+@app.route("/api/reservas")
 @login_requerido
-def reserva_nueva():
-    f = request.form
+def api_reservas():
     try:
-        espacio = db.session.get(Espacio, int(f["espacio_id"]))
-        fecha = datetime.strptime(f["fecha"], "%Y-%m-%d").date()
-        ini, fin = parse_hora(f["hora_inicio"]), parse_hora(f["hora_fin"])
+        desde = datetime.strptime(request.args["desde"], "%Y-%m-%d").date()
+        hasta = datetime.strptime(request.args["hasta"], "%Y-%m-%d").date()
+    except (KeyError, ValueError):
+        return {"error": "Rango de fechas inválido."}, 400
+    if (hasta - desde).days > 62:
+        return {"error": "Rango demasiado amplio."}, 400
+    lista = Reserva.query.filter(Reserva.fecha >= desde, Reserva.fecha <= hasta,
+                                 Reserva.estado == "confirmada") \
+        .order_by(Reserva.fecha, Reserva.hora_inicio).all()
+    return {"reservas": [reserva_json(r) for r in lista]}
+
+
+@app.route("/api/reservas", methods=["POST"])
+@login_requerido
+def api_reserva_crear():
+    d = request.get_json(silent=True) or {}
+    try:
+        espacio, fecha, ini, fin = leer_datos_reserva(d)
     except (KeyError, ValueError, TypeError):
-        flash("Completa espacio, fecha y horario.", "error")
-        return redirect(url_for("reservas"))
+        return {"error": "Completa espacio, fecha y horario."}, 400
     uid = g.usuario.id
-    if g.usuario.es_admin and f.get("usuario_id"):
-        uid = int(f["usuario_id"])
-    if not espacio or not espacio.activo:
-        flash("Ese espacio no está disponible.", "error")
-    elif not espacio.reservable:
-        flash(f"{espacio.nombre} es un plan mensual y no se reserva por horario.", "error")
-    elif fecha < date.today():
-        flash("No puedes reservar en una fecha pasada.", "error")
-    elif fin <= ini:
-        flash("La hora de fin debe ser posterior a la de inicio.", "error")
-    elif ini < time(7) or fin > time(22):
-        flash("El horario de atención es de 07:00 a 22:00.", "error")
-    else:
-        choque = Reserva.query.filter(
-            Reserva.espacio_id == espacio.id, Reserva.fecha == fecha,
-            Reserva.estado == "confirmada",
-            Reserva.hora_inicio < fin, Reserva.hora_fin > ini).first()
-        if choque:
-            flash(f"{espacio.nombre} ya está reservado de "
-                  f"{choque.hora_inicio:%H:%M} a {choque.hora_fin:%H:%M} ese día.", "error")
-        else:
-            db.session.add(Reserva(usuario_id=uid, espacio_id=espacio.id, fecha=fecha,
-                                   hora_inicio=ini, hora_fin=fin,
-                                   nota=f.get("nota", "").strip()[:255]))
-            db.session.commit()
-            flash("Reserva confirmada.", "ok")
-    return redirect(url_for("reservas"))
+    if g.usuario.es_admin and d.get("usuario_id"):
+        u = db.session.get(Usuario, int(d["usuario_id"]))
+        if not u or not u.activo:
+            return {"error": "Ese cliente no existe o está desactivado."}, 400
+        uid = u.id
+    error = validar_reserva(espacio, fecha, ini, fin)
+    if error:
+        return {"error": error}, 409
+    r = Reserva(usuario_id=uid, espacio_id=espacio.id, fecha=fecha, hora_inicio=ini,
+                hora_fin=fin, nota=(d.get("nota") or "").strip()[:255])
+    db.session.add(r)
+    db.session.commit()
+    return {"reserva": reserva_json(r)}, 201
+
+
+@app.route("/api/reservas/<int:rid>", methods=["POST"])
+@login_requerido
+def api_reserva_editar(rid):
+    r = db.session.get(Reserva, rid)
+    if not r or r.estado != "confirmada":
+        return {"error": "La reserva no existe."}, 404
+    if r.usuario_id != g.usuario.id and not g.usuario.es_admin:
+        return {"error": "No puedes modificar esta reserva."}, 403
+    d = request.get_json(silent=True) or {}
+    base = {"espacio_id": r.espacio_id, "fecha": r.fecha.isoformat(),
+            "hora_inicio": r.hora_inicio.strftime("%H:%M"), "hora_fin": r.hora_fin.strftime("%H:%M")}
+    base.update({k: d[k] for k in base if d.get(k)})
+    try:
+        espacio, fecha, ini, fin = leer_datos_reserva(base)
+    except (KeyError, ValueError, TypeError):
+        return {"error": "Datos inválidos."}, 400
+    error = validar_reserva(espacio, fecha, ini, fin, excluir_id=r.id)
+    if error:
+        return {"error": error}, 409
+    r.espacio_id, r.fecha, r.hora_inicio, r.hora_fin = espacio.id, fecha, ini, fin
+    if "nota" in d:
+        r.nota = (d.get("nota") or "").strip()[:255]
+    if g.usuario.es_admin and d.get("usuario_id"):
+        u = db.session.get(Usuario, int(d["usuario_id"]))
+        if u and u.activo:
+            r.usuario_id = u.id
+    db.session.commit()
+    db.session.refresh(r)
+    return {"reserva": reserva_json(r)}
+
+
+@app.route("/api/reservas/<int:rid>/cancelar", methods=["POST"])
+@login_requerido
+def api_reserva_cancelar(rid):
+    r = db.session.get(Reserva, rid)
+    if not r:
+        return {"error": "La reserva no existe."}, 404
+    if r.usuario_id != g.usuario.id and not g.usuario.es_admin:
+        return {"error": "No puedes cancelar esta reserva."}, 403
+    r.estado = "cancelada"
+    db.session.commit()
+    return {"ok": True}
 
 
 @app.route("/reservas/<int:rid>/cancelar", methods=["POST"])
@@ -380,7 +492,7 @@ def reserva_cancelar(rid):
     r.estado = "cancelada"
     db.session.commit()
     flash("Reserva cancelada.", "ok")
-    return redirect(request.referrer or url_for("reservas"))
+    return redirect(request.referrer or url_for("reservas_lista"))
 
 
 # ---------------------------------------------------------------- usuarios

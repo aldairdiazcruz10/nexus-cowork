@@ -1,0 +1,574 @@
+/* Calendario de reservas — Nexus Cowork (estilo Google Calendar) */
+(() => {
+  'use strict';
+
+  // ------------------------------------------------------------ constantes
+  const H_INI = 7, H_FIN = 22;          // horario de atención
+  const PX_H = 48;                       // alto de una hora
+  const PASO = 15;                       // minutos de ajuste
+  const DOW = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
+  const DOW_1 = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
+                 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const esMovil = () => window.matchMedia('(max-width: 860px)').matches;
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // ------------------------------------------------------------ fechas
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const addDias = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const inicioSemana = d => addDias(d, -d.getDay());
+  const hoy = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+  const mismoDia = (a, b) => ymd(a) === ymd(b);
+  const aMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+  const aHora = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const ahoraMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
+  const hora12 = m => { const h = Math.floor(m / 60), mm = m % 60; const s = h >= 12 ? 'p. m.' : 'a. m.'; const h12 = h % 12 || 12; return mm ? `${h12}:${String(mm).padStart(2, '0')} ${s}` : `${h12} ${s}`; };
+  const fechaLarga = d => `${DIAS[d.getDay()]}, ${d.getDate()} de ${MESES[d.getMonth()]}`;
+
+  // ------------------------------------------------------------ estado
+  const guardado = (() => { try { return JSON.parse(localStorage.getItem('nexus-cal') || '{}'); } catch { return {}; } })();
+  const params = new URLSearchParams(location.search);
+  const st = {
+    vista: params.get('vista') || guardado.vista || (esMovil() ? 'dia' : 'semana'),
+    fecha: params.get('fecha') ? parse(params.get('fecha')) : hoy(),
+    miniMes: null,
+    ocultos: new Set(guardado.ocultos || []),
+    eventos: [],
+    rango: null,
+  };
+  if (!['dia', 'semana', 'mes'].includes(st.vista)) st.vista = 'semana';
+  st.miniMes = new Date(st.fecha.getFullYear(), st.fecha.getMonth(), 1);
+  const persistir = () => { try { localStorage.setItem('nexus-cal', JSON.stringify({ vista: st.vista, ocultos: [...st.ocultos] })); } catch {} };
+
+  const espacioPorId = id => CAL.espacios.find(e => e.id === id);
+  const colorTexto = hex => { const n = parseInt(hex.slice(1), 16); const r = n >> 16, g = (n >> 8) & 255, b = n & 255; return (0.299 * r + 0.587 * g + 0.114 * b) > 165 ? '#1f1f1f' : '#fff'; };
+
+  // ------------------------------------------------------------ API
+  async function api(url, datos) {
+    const op = datos === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': CAL.csrf }, body: JSON.stringify(datos) };
+    let r;
+    try { r = await fetch(url, op); } catch { throw new Error('Sin conexión. Inténtalo de nuevo.'); }
+    if (r.redirected && r.url.includes('/login')) { location.href = r.url; throw new Error('Tu sesión expiró.'); }
+    let j = {}; try { j = await r.json(); } catch {}
+    if (!r.ok) throw new Error(j.error || 'Ocurrió un error. Inténtalo de nuevo.');
+    return j;
+  }
+
+  function rangoVista() {
+    if (st.vista === 'dia') return [st.fecha, st.fecha];
+    if (st.vista === 'semana') { const i = inicioSemana(st.fecha); return [i, addDias(i, 6)]; }
+    const i = inicioSemana(new Date(st.fecha.getFullYear(), st.fecha.getMonth(), 1));
+    return [i, addDias(i, 41)];
+  }
+
+  let pedido = 0;
+  async function cargar() {
+    const [a, b] = rangoVista();
+    const n = ++pedido;
+    const t = setTimeout(() => { $('#cargando').hidden = false; }, 250);
+    try {
+      const j = await api(`/api/reservas?desde=${ymd(a)}&hasta=${ymd(b)}`);
+      if (n !== pedido) return;
+      st.eventos = j.reservas;
+    } catch (e) { toast(e.message, true); }
+    finally { clearTimeout(t); $('#cargando').hidden = true; }
+    dibujarVista();
+  }
+
+  // ------------------------------------------------------------ render general
+  function render() {
+    cerrarPop();
+    const url = new URL(location.href);
+    url.searchParams.set('vista', st.vista); url.searchParams.set('fecha', ymd(st.fecha));
+    url.searchParams.delete('crear'); url.searchParams.delete('espacio');
+    history.replaceState(null, '', url);
+    persistir();
+    $('#vistaTxt').textContent = { dia: 'Día', semana: 'Semana', mes: 'Mes' }[st.vista];
+    $('#titulo').textContent = tituloVista();
+    dibujarMini();
+    dibujarVista();   // dibuja enseguida con lo que hay, luego refresca
+    cargar();
+  }
+
+  function tituloVista() {
+    const f = st.fecha;
+    if (st.vista === 'dia') return esMovil() ? `${f.getDate()} ${MESES[f.getMonth()].slice(0, 3)}. ${f.getFullYear()}` : `${f.getDate()} de ${MESES[f.getMonth()]} de ${f.getFullYear()}`;
+    if (st.vista === 'mes') return `${MESES[f.getMonth()]} de ${f.getFullYear()}`;
+    const a = inicioSemana(f), b = addDias(a, 6);
+    if (a.getMonth() === b.getMonth()) return `${MESES[a.getMonth()]} de ${a.getFullYear()}`;
+    const ab = m => MESES[m].slice(0, 3);
+    return a.getFullYear() === b.getFullYear()
+      ? `${ab(a.getMonth())} – ${ab(b.getMonth())} de ${b.getFullYear()}`
+      : `${ab(a.getMonth())} de ${a.getFullYear()} – ${ab(b.getMonth())} de ${b.getFullYear()}`;
+  }
+
+  function mover(dir) {
+    if (st.vista === 'dia') st.fecha = addDias(st.fecha, dir);
+    else if (st.vista === 'semana') st.fecha = addDias(st.fecha, 7 * dir);
+    else st.fecha = new Date(st.fecha.getFullYear(), st.fecha.getMonth() + dir, 1);
+    st.miniMes = new Date(st.fecha.getFullYear(), st.fecha.getMonth(), 1);
+    render();
+  }
+
+  function cambiarVista(v, fecha) {
+    st.vista = v; if (fecha) st.fecha = fecha;
+    st.miniMes = new Date(st.fecha.getFullYear(), st.fecha.getMonth(), 1);
+    render();
+  }
+
+  const visibles = () => st.eventos.filter(e => !st.ocultos.has(e.espacio_id));
+
+  function dibujarVista() {
+    const v = $('#vista');
+    const scroll = v.querySelector('.cg-body')?.scrollTop;
+    v.innerHTML = '';
+    if (st.vista === 'mes') v.appendChild(vistaMes());
+    else v.appendChild(vistaTiempo(st.vista === 'dia' ? [st.fecha] : [...Array(7)].map((_, i) => addDias(inicioSemana(st.fecha), i)), scroll));
+  }
+
+  // ------------------------------------------------------------ mini calendario
+  function dibujarMini() {
+    const m = st.miniMes;
+    $('#miniTitulo').textContent = `${MESES[m.getMonth()][0].toUpperCase() + MESES[m.getMonth()].slice(1)} de ${m.getFullYear()}`;
+    const g = $('#miniGrid'); g.innerHTML = '';
+    DOW_1.forEach(d => g.appendChild(el('span', 'mini-dow', d)));
+    const ini = inicioSemana(m), t = hoy();
+    const [ra, rb] = st.vista === 'semana' ? rangoVista() : [st.fecha, st.fecha];
+    for (let i = 0; i < 42; i++) {
+      const d = addDias(ini, i);
+      const b = el('button', 'mini-dia', d.getDate());
+      if (d.getMonth() !== m.getMonth()) b.classList.add('fuera');
+      if (mismoDia(d, t)) b.classList.add('hoy');
+      if (st.vista !== 'mes' && d >= ra && d <= rb) b.classList.add('sel');
+      b.setAttribute('aria-label', fechaLarga(d));
+      b.onclick = () => { st.fecha = d; if (d.getMonth() !== m.getMonth()) st.miniMes = new Date(d.getFullYear(), d.getMonth(), 1); render(); if (esMovil()) $('#cal').classList.remove('lado'); };
+      g.appendChild(b);
+    }
+  }
+
+  // ------------------------------------------------------------ lista de espacios (filtros)
+  function dibujarEspacios() {
+    const c = $('#listaEspacios'); c.innerHTML = '';
+    if (!CAL.espacios.length) { c.innerHTML = '<p class="cal-vacio">No hay espacios reservables.</p>'; return; }
+    CAL.espacios.forEach(e => {
+      const l = el('label', 'esp-check');
+      l.innerHTML = `<input type="checkbox" ${st.ocultos.has(e.id) ? '' : 'checked'}><span class="caja" style="--c:${e.color}"></span><span class="nom">${esc(e.nombre)}</span>`;
+      l.querySelector('input').onchange = ev => { ev.target.checked ? st.ocultos.delete(e.id) : st.ocultos.add(e.id); persistir(); dibujarVista(); };
+      c.appendChild(l);
+    });
+  }
+
+  // ------------------------------------------------------------ vista día / semana
+  function vistaTiempo(dias, scrollPrev) {
+    const t = hoy();
+    const raiz = el('div', 'cg');
+    raiz.style.setProperty('--n', dias.length);
+
+    const cab = el('div', 'cg-head');
+    cab.appendChild(el('div', 'cg-tz', 'GMT-05'));
+    dias.forEach(d => {
+      const h = el('div', 'cg-dh' + (mismoDia(d, t) ? ' hoy' : '') + (d < t ? ' pasado' : ''));
+      h.innerHTML = `<span class="dow">${DOW[d.getDay()]}</span><button class="dnum" title="Ver el día">${d.getDate()}</button>`;
+      h.querySelector('.dnum').onclick = () => cambiarVista('dia', d);
+      cab.appendChild(h);
+    });
+    raiz.appendChild(cab);
+
+    const cuerpo = el('div', 'cg-body');
+    const interior = el('div', 'cg-in');
+    interior.style.height = (H_FIN - H_INI) * PX_H + 'px';
+    const gut = el('div', 'cg-gut');
+    for (let h = H_INI + 1; h < H_FIN; h++) {
+      const s = el('span', null, hora12(h * 60)); s.style.top = (h - H_INI) * PX_H + 'px'; gut.appendChild(s);
+    }
+    interior.appendChild(gut);
+
+    const evs = visibles();
+    dias.forEach(d => {
+      const col = el('div', 'cg-col' + (d < t ? ' pasado' : ''));
+      col.dataset.fecha = ymd(d);
+      // franja ya pasada de hoy
+      if (mismoDia(d, t)) {
+        const p = Math.min(Math.max(ahoraMin() - H_INI * 60, 0), (H_FIN - H_INI) * 60);
+        if (p > 0) { const z = el('div', 'cg-pasado'); z.style.height = p / 60 * PX_H + 'px'; col.appendChild(z); }
+      }
+      colocarEventos(col, evs.filter(e => e.fecha === ymd(d)));
+      if (mismoDia(d, t)) col.appendChild(lineaAhora());
+      habilitarSeleccion(col);
+      interior.appendChild(col);
+    });
+    cuerpo.appendChild(interior);
+    raiz.appendChild(cuerpo);
+
+    requestAnimationFrame(() => {
+      cuerpo.scrollTop = scrollPrev ?? Math.max(0, ((dias.some(d => mismoDia(d, t)) ? ahoraMin() / 60 - 1.5 : 8) - H_INI) * PX_H);
+    });
+    return raiz;
+  }
+
+  function lineaAhora() {
+    const l = el('div', 'cg-ahora');
+    const pos = () => { const m = ahoraMin(); l.hidden = m < H_INI * 60 || m > H_FIN * 60; l.style.top = (m - H_INI * 60) / 60 * PX_H + 'px'; };
+    pos(); return l;
+  }
+
+  // distribuye eventos que se cruzan en columnas, como Google Calendar
+  function colocarEventos(col, lista) {
+    const items = lista.map(e => ({ e, a: aMin(e.inicio), b: aMin(e.fin) })).sort((x, y) => x.a - y.a || y.b - x.b);
+    let grupo = [], finGrupo = -1;
+    const cerrar = () => {
+      const cols = [];
+      grupo.forEach(it => {
+        let i = cols.findIndex(f => f <= it.a);
+        if (i === -1) { i = cols.length; cols.push(0); }
+        cols[i] = it.b; it.col = i;
+      });
+      grupo.forEach(it => { it.n = cols.length; col.appendChild(bloqueEvento(it)); });
+      grupo = [];
+    };
+    items.forEach(it => { if (it.a >= finGrupo && grupo.length) cerrar(); grupo.push(it); finGrupo = Math.max(finGrupo, it.b); });
+    if (grupo.length) cerrar();
+  }
+
+  function bloqueEvento({ e, a, b, col = 0, n = 1 }) {
+    const d = el('div', 'ev' + (e.editable ? '' : ' ajena'));
+    d.dataset.id = e.id;
+    const top = (a - H_INI * 60) / 60 * PX_H, alto = Math.max((b - a) / 60 * PX_H - 2, 18);
+    // como Google Calendar: los que se cruzan se superponen en cascada y quedan legibles
+    const izq = col / n * 100;
+    const ancho = n === 1 ? 100 : (col === n - 1 ? 100 - izq : Math.min(100 / n * 1.7, 100 - izq));
+    Object.assign(d.style, { top: top + 'px', height: alto + 'px', left: `calc(${izq}% + 1px)`, width: `calc(${ancho}% - ${col === n - 1 ? 8 : 3}px)`, zIndex: 2 + col });
+    if (n > 1 && col > 0) d.classList.add('encima');
+    if (e.editable) { d.style.background = e.color; d.style.color = colorTexto(e.color); }
+    else d.style.setProperty('--c', e.color);
+    const corto = b - a < 45;
+    const tit = esc(e.titulo);
+    d.innerHTML = corto
+      ? `<div class="ev-l1"><b>${tit}</b>, ${aHora(a)}</div>`
+      : `<div class="ev-l1"><b>${tit}</b></div><div class="ev-l2">${aHora(a)} – ${aHora(b)}</div><div class="ev-l2">${esc(e.espacio)}</div>`;
+    d.title = `${e.titulo} · ${e.espacio} · ${aHora(a)}–${aHora(b)}`;
+    d.tabIndex = 0;
+    d.onkeydown = k => { if (k.key === 'Enter') abrirPop(e, d); };
+    const futuro = e.editable && !esPasado(e.fecha, e.inicio);
+    if (futuro) { d.appendChild(el('div', 'ev-rz')); habilitarArrastre(d, e); }
+    else d.addEventListener('click', ev => { ev.stopPropagation(); abrirPop(e, d); });
+    return d;
+  }
+
+  const esPasado = (fecha, hora) => { const d = parse(fecha); const [h, m] = hora.split(':').map(Number); d.setHours(h, m); return d < new Date(Date.now() - 5 * 60000); };
+
+  const minDesdeY = (col, y, redondeo = Math.round) => {
+    const r = col.getBoundingClientRect();
+    const m = H_INI * 60 + redondeo(((y - r.top) / PX_H * 60) / PASO) * PASO;
+    return Math.min(Math.max(m, H_INI * 60), H_FIN * 60);
+  };
+
+  // arrastrar sobre un hueco para crear
+  function habilitarSeleccion(col) {
+    col.addEventListener('pointerdown', ev => {
+      if (ev.button !== 0 || ev.target.closest('.ev')) return;
+      const fecha = col.dataset.fecha;
+      const ini = minDesdeY(col, ev.clientY, Math.floor);
+      if (esPasado(fecha, aHora(Math.min(ini + PASO, H_FIN * 60)))) { toast('No puedes reservar en una hora que ya pasó.', true); return; }
+      ev.preventDefault();
+      col.setPointerCapture(ev.pointerId);
+      const sel = el('div', 'ev sel');
+      let fin = ini + PASO, movio = false;
+      const pintar = () => {
+        const a = Math.min(ini, fin), b = Math.max(ini, fin);
+        Object.assign(sel.style, { top: (a - H_INI * 60) / 60 * PX_H + 'px', height: Math.max((b - a) / 60 * PX_H - 2, 18) + 'px' });
+        sel.innerHTML = `<div class="ev-l1"><b>(Sin título)</b></div><div class="ev-l2">${aHora(a)} – ${aHora(b)}</div>`;
+      };
+      pintar(); col.appendChild(sel);
+      const mov = e => {
+        const m = minDesdeY(col, e.clientY, Math.ceil);
+        const nuevo = m <= ini ? Math.max(minDesdeY(col, e.clientY, Math.floor), H_INI * 60) : m;
+        if (nuevo !== fin) { fin = nuevo === ini ? ini + PASO : nuevo; movio = true; pintar(); }
+      };
+      const sube = () => {
+        col.removeEventListener('pointermove', mov); col.removeEventListener('pointerup', sube); col.removeEventListener('pointercancel', sube);
+        let a = Math.min(ini, fin), b = Math.max(ini, fin);
+        if (!movio) { a = ini; b = Math.min(ini + 60, H_FIN * 60); if (b - a < 30) a = b - 30; }
+        abrirDialogo({ fecha, inicio: aHora(a), fin: aHora(b) }, () => sel.remove());
+      };
+      col.addEventListener('pointermove', mov); col.addEventListener('pointerup', sube); col.addEventListener('pointercancel', sube);
+    });
+  }
+
+  // mover (arrastrar el bloque) o cambiar duración (borde inferior)
+  function habilitarArrastre(d, e) {
+    d.addEventListener('pointerdown', ev => {
+      if (ev.button !== 0) return;
+      ev.stopPropagation(); ev.preventDefault();
+      const redim = ev.target.classList.contains('ev-rz');
+      const a0 = aMin(e.inicio), b0 = aMin(e.fin), dur = b0 - a0;
+      const col0 = d.parentElement;
+      const y0 = ev.clientY, x0 = ev.clientX;
+      const offMin = minDesdeY(col0, ev.clientY, Math.floor) - a0;
+      let a = a0, b = b0, col = col0, activo = false;
+      d.setPointerCapture(ev.pointerId);
+      const mov = m => {
+        if (!activo && Math.abs(m.clientY - y0) < 4 && Math.abs(m.clientX - x0) < 4) return;
+        if (!activo) { activo = true; cerrarPop(); d.classList.add('arrastrando'); Object.assign(d.style, { left: '1px', width: 'calc(100% - 8px)', zIndex: 5 }); }
+        if (redim) {
+          b = Math.max(minDesdeY(col, m.clientY, Math.round), a + PASO);
+        } else {
+          const bajo = document.elementsFromPoint(m.clientX, m.clientY).find(x => x.classList?.contains('cg-col'));
+          if (bajo && bajo !== col) { col = bajo; col.appendChild(d); }
+          a = Math.min(Math.max(minDesdeY(col, m.clientY, Math.floor) - offMin, H_INI * 60), H_FIN * 60 - dur);
+          a = Math.round(a / PASO) * PASO; b = a + dur;
+        }
+        d.style.top = (a - H_INI * 60) / 60 * PX_H + 'px';
+        d.style.height = Math.max((b - a) / 60 * PX_H - 2, 18) + 'px';
+        const l2 = d.querySelector('.ev-l2'); if (l2) l2.textContent = `${aHora(a)} – ${aHora(b)}`;
+      };
+      const sube = async () => {
+        d.removeEventListener('pointermove', mov); d.removeEventListener('pointerup', sube); d.removeEventListener('pointercancel', sube);
+        d.classList.remove('arrastrando');
+        if (!activo) { abrirPop(e, d); return; }
+        const fecha = col.dataset.fecha;
+        if (fecha === e.fecha && a === a0 && b === b0) { dibujarVista(); return; }
+        if (esPasado(fecha, aHora(a))) { toast('No puedes mover una reserva a una hora que ya pasó.', true); dibujarVista(); return; }
+        const antes = { ...e };
+        Object.assign(e, { fecha, inicio: aHora(a), fin: aHora(b) });
+        dibujarVista();
+        try {
+          const j = await api(`/api/reservas/${e.id}`, { fecha, hora_inicio: aHora(a), hora_fin: aHora(b) });
+          Object.assign(e, j.reserva);
+          toast(redim ? 'Duración actualizada' : 'Reserva movida', false, async () => {
+            try { const k = await api(`/api/reservas/${e.id}`, { fecha: antes.fecha, hora_inicio: antes.inicio, hora_fin: antes.fin }); Object.assign(e, k.reserva); dibujarVista(); }
+            catch (err) { toast(err.message, true); }
+          });
+        } catch (err) { Object.assign(e, antes); toast(err.message, true); }
+        dibujarVista();
+      };
+      d.addEventListener('pointermove', mov); d.addEventListener('pointerup', sube); d.addEventListener('pointercancel', sube);
+    });
+  }
+
+  // ------------------------------------------------------------ vista mes
+  function vistaMes() {
+    const t = hoy(), m = st.fecha.getMonth();
+    const raiz = el('div', 'cm');
+    DOW.forEach(d => raiz.appendChild(el('div', 'cm-dow', d)));
+    const ini = inicioSemana(new Date(st.fecha.getFullYear(), m, 1));
+    const evs = visibles();
+    for (let i = 0; i < 42; i++) {
+      const d = addDias(ini, i), clave = ymd(d);
+      const c = el('div', 'cm-dia' + (d.getMonth() !== m ? ' fuera' : '') + (d < t ? ' pasado' : ''));
+      const num = el('button', 'cm-num' + (mismoDia(d, t) ? ' hoy' : ''), d.getDate() === 1 ? `${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)}` : d.getDate());
+      num.onclick = ev => { ev.stopPropagation(); cambiarVista('dia', d); };
+      c.appendChild(num);
+      const delDia = evs.filter(e => e.fecha === clave);
+      const max = delDia.length > 3 ? 2 : 3;
+      delDia.slice(0, max).forEach(e => {
+        const chip = el('button', 'cm-ev' + (e.editable ? '' : ' ajena'));
+        chip.innerHTML = `<i style="background:${e.color}"></i><span class="h">${e.inicio}</span><span class="t">${esc(e.titulo === 'Mi reserva' || e.titulo === 'Reservado' ? e.espacio : e.titulo + ' · ' + e.espacio)}</span>`;
+        chip.onclick = ev => { ev.stopPropagation(); abrirPop(e, chip); };
+        c.appendChild(chip);
+      });
+      if (delDia.length > max) {
+        const mas = el('button', 'cm-mas', `${delDia.length - max} más`);
+        mas.onclick = ev => { ev.stopPropagation(); cambiarVista('dia', d); };
+        c.appendChild(mas);
+      }
+      c.onclick = () => {
+        if (d < t) return;
+        const base = mismoDia(d, t) ? Math.max(Math.ceil((ahoraMin() + 1) / 30) * 30, 9 * 60) : 9 * 60;
+        if (base + 30 > H_FIN * 60) { toast('Ya no quedan horarios hoy.', true); return; }
+        abrirDialogo({ fecha: clave, inicio: aHora(base), fin: aHora(Math.min(base + 60, H_FIN * 60)) });
+      };
+      raiz.appendChild(c);
+    }
+    return raiz;
+  }
+
+  // ------------------------------------------------------------ ventana de detalle
+  const pop = $('#pop');
+  function abrirPop(e, ancla) {
+    const d = parse(e.fecha);
+    const acc = $('#popAcc'); acc.innerHTML = '';
+    const futuro = e.editable && !esPasado(e.fecha, e.inicio);
+    if (futuro) {
+      acc.appendChild(botonIco('Editar', '<path d="M4 20h4L19 9l-4-4L4 16z"/>', () => { cerrarPop(); abrirDialogo(e); }));
+      acc.appendChild(botonIco('Cancelar reserva', '<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>', () => cancelar(e)));
+    }
+    acc.appendChild(botonIco('Cerrar', '<path d="M6 6l12 12M18 6L6 18"/>', cerrarPop));
+    const fila = (ico, html) => `<div class="pop-fila"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${ico}</svg><div>${html}</div></div>`;
+    const esp = espacioPorId(e.espacio_id);
+    $('#popCuerpo').innerHTML = `
+      <div class="pop-tit"><i style="background:${e.color}"></i><div><h3>${esc(e.espacio)}</h3>
+        <p>${fechaLarga(d)} · ${e.inicio} – ${e.fin}</p></div></div>
+      ${e.cliente ? fila('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>', esc(e.cliente) + (e.propia ? ' <span class="pop-tag">Tú</span>' : '')) : fila('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 'Reservado por otro miembro')}
+      ${fila('<path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6"/>', `${esc(e.tipo)}${esp ? ` · ${esp.capacidad} ${esp.capacidad === 1 ? 'persona' : 'personas'}` : ''}`)}
+      ${e.total ? fila('<path d="M12 3v18M16 7H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H8"/>', `Total: <b>S/ ${e.total.toFixed(2)}</b>`) : ''}
+      ${e.nota ? fila('<path d="M5 5h14M5 10h14M5 15h9"/>', esc(e.nota)) : ''}`;
+    pop.hidden = false;
+    // posición junto al bloque
+    const r = ancla.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    let x = r.right + 10; if (x + w > innerWidth - 12) x = r.left - w - 10; if (x < 12) x = Math.max(12, (innerWidth - w) / 2);
+    let y = Math.min(Math.max(r.top, 12), innerHeight - h - 12);
+    if (esMovil()) { x = (innerWidth - w) / 2; y = innerHeight - h - 16; }
+    Object.assign(pop.style, { left: x + 'px', top: y + 'px' });
+    pop.focus({ preventScroll: true });
+  }
+  function botonIco(t, path, fn) {
+    const b = el('button', 'ico-btn', `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`);
+    b.title = t; b.setAttribute('aria-label', t); b.onclick = fn; return b;
+  }
+  function cerrarPop() { pop.hidden = true; }
+  document.addEventListener('pointerdown', ev => { if (!pop.hidden && !pop.contains(ev.target) && !ev.target.closest('.ev, .cm-ev')) cerrarPop(); });
+
+  async function cancelar(e) {
+    if (!confirm(`¿Cancelar la reserva de ${e.espacio} el ${fechaLarga(parse(e.fecha))} de ${e.inicio} a ${e.fin}?`)) return;
+    try {
+      await api(`/api/reservas/${e.id}/cancelar`, {});
+      cerrarPop();
+      st.eventos = st.eventos.filter(x => x.id !== e.id);
+      dibujarVista(); toast('Reserva cancelada');
+    } catch (err) { toast(err.message, true); }
+  }
+
+  // ------------------------------------------------------------ diálogo crear / editar
+  const dlg = $('#dlgReserva');
+  let editando = null, alCerrar = null;
+  const opcionesHora = (sel, desde, hasta) => {
+    sel.innerHTML = '';
+    for (let m = desde; m <= hasta; m += PASO) sel.appendChild(new Option(aHora(m), aHora(m)));
+  };
+  opcionesHora($('#fIni'), H_INI * 60, H_FIN * 60 - PASO);
+  opcionesHora($('#fFin'), H_INI * 60 + PASO, H_FIN * 60);
+  const selEsp = $('#fEspacio');
+  CAL.espacios.forEach(e => selEsp.appendChild(new Option(`${e.nombre} · ${e.capacidad} ${e.capacidad === 1 ? 'persona' : 'personas'}`, e.id)));
+  const selCli = $('#fCliente');
+  if (selCli) CAL.usuarios.forEach(u => selCli.appendChild(new Option(u.nombre + (u.id === CAL.yoId ? ' (yo)' : ''), u.id)));
+  $('#fFecha').min = ymd(hoy());
+
+  function abrirDialogo(datos, cerrarCb) {
+    if (!CAL.espacios.length) { toast('No hay espacios disponibles para reservar.', true); cerrarCb?.(); return; }
+    cerrarPop();
+    editando = datos.id ? datos : null;
+    alCerrar = cerrarCb || null;
+    $('#dlgTitulo').textContent = editando ? 'Editar reserva' : 'Nueva reserva';
+    const primero = CAL.espacios.find(e => !st.ocultos.has(e.id)) || CAL.espacios[0];
+    selEsp.value = datos.espacio_id || CAL.espacioSel || primero.id;
+    if (!selEsp.value) selEsp.value = CAL.espacios[0].id;
+    if (selCli) selCli.value = datos.usuario_id || CAL.yoId;
+    $('#fFecha').value = datos.fecha;
+    $('#fIni').value = datos.inicio; $('#fFin').value = datos.fin;
+    $('#fNota').value = datos.nota || '';
+    $('#fError').hidden = true;
+    actualizarPrecio();
+    dlg.showModal();
+    setTimeout(() => selEsp.focus(), 30);
+  }
+  function cerrarDialogo() { dlg.close(); }
+  dlg.addEventListener('close', () => { alCerrar?.(); alCerrar = null; });
+  dlg.querySelectorAll('[data-cerrar]').forEach(b => b.onclick = cerrarDialogo);
+  dlg.addEventListener('click', ev => { if (ev.target === dlg) cerrarDialogo(); });
+
+  function actualizarPrecio() {
+    const e = espacioPorId(+selEsp.value);
+    const a = aMin($('#fIni').value), b = aMin($('#fFin').value);
+    const p = $('#fPrecio');
+    if (!e) { p.textContent = ''; return; }
+    p.style.setProperty('--c', e.color);
+    if (b <= a) { p.innerHTML = '<span class="aviso">La hora de fin debe ser posterior a la de inicio.</span>'; return; }
+    const horas = (b - a) / 60;
+    const dur = horas >= 1 ? `${+horas.toFixed(2)} h` : `${b - a} min`;
+    if (!e.precio) { p.innerHTML = `<i></i>${dur} · <span class="muted">Precio por definir</span>`; return; }
+    const total = e.modalidad === 'hora' ? e.precio * horas : e.precio;
+    p.innerHTML = `<i></i>${dur} · <b>S/ ${total.toFixed(2)}</b> <span class="muted">(S/ ${e.precio.toFixed(2)} por ${e.modalidad === 'hora' ? 'hora' : 'día'})</span>`;
+  }
+  [selEsp, $('#fIni'), $('#fFin')].forEach(x => x.addEventListener('change', actualizarPrecio));
+  $('#fIni').addEventListener('change', () => {
+    const a = aMin($('#fIni').value), b = aMin($('#fFin').value);
+    if (b <= a) $('#fFin').value = aHora(Math.min(a + 60, H_FIN * 60));
+    actualizarPrecio();
+  });
+
+  $('#formReserva').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const datos = {
+      espacio_id: +selEsp.value, fecha: $('#fFecha').value,
+      hora_inicio: $('#fIni').value, hora_fin: $('#fFin').value, nota: $('#fNota').value,
+    };
+    if (selCli) datos.usuario_id = +selCli.value;
+    const err = $('#fError');
+    if (!datos.fecha) { err.textContent = 'Elige una fecha.'; err.hidden = false; return; }
+    const btn = $('#fGuardar'); btn.disabled = true; btn.textContent = 'Guardando…';
+    try {
+      const j = editando ? await api(`/api/reservas/${editando.id}`, datos) : await api('/api/reservas', datos);
+      alCerrar = null; cerrarDialogo();
+      const f = parse(j.reserva.fecha);
+      toast(editando ? 'Reserva actualizada' : `Reserva creada · ${fechaLarga(f)}, ${j.reserva.inicio}`);
+      st.ocultos.delete(j.reserva.espacio_id); dibujarEspacios();
+      const [ra, rb] = rangoVista();
+      if (f < ra || f > rb) { st.fecha = f; st.miniMes = new Date(f.getFullYear(), f.getMonth(), 1); render(); }
+      else { await cargar(); }
+    } catch (e) { err.textContent = e.message; err.hidden = false; }
+    finally { btn.disabled = false; btn.textContent = 'Guardar'; }
+  });
+
+  function crearRapido() {
+    const t = hoy();
+    const f = st.fecha < t ? t : st.fecha;
+    let a = mismoDia(f, t) ? Math.ceil((ahoraMin() + 1) / 30) * 30 : 9 * 60;
+    let fecha = f;
+    if (a < H_INI * 60) a = H_INI * 60;
+    if (a + 30 > H_FIN * 60) { fecha = addDias(t, 1); a = 9 * 60; }
+    abrirDialogo({ fecha: ymd(fecha), inicio: aHora(a), fin: aHora(Math.min(a + 60, H_FIN * 60)) });
+  }
+
+  // ------------------------------------------------------------ aviso inferior
+  let tt;
+  function toast(msg, error = false, deshacer = null) {
+    const t = $('#toast');
+    t.className = 'toast' + (error ? ' error' : '');
+    t.innerHTML = `<span>${esc(msg)}</span>`;
+    if (deshacer) { const b = el('button', null, 'Deshacer'); b.onclick = () => { t.hidden = true; deshacer(); }; t.appendChild(b); }
+    t.hidden = false;
+    clearTimeout(tt); tt = setTimeout(() => { t.hidden = true; }, error ? 5000 : 4000);
+  }
+
+  // ------------------------------------------------------------ controles
+  $('#btnHoy').onclick = () => { st.fecha = hoy(); st.miniMes = new Date(st.fecha.getFullYear(), st.fecha.getMonth(), 1); render(); };
+  $('#btnPrev').onclick = () => mover(-1);
+  $('#btnNext').onclick = () => mover(1);
+  $('#btnCrear').onclick = crearRapido;
+  $('#miniPrev').onclick = () => { st.miniMes = new Date(st.miniMes.getFullYear(), st.miniMes.getMonth() - 1, 1); dibujarMini(); };
+  $('#miniNext').onclick = () => { st.miniMes = new Date(st.miniMes.getFullYear(), st.miniMes.getMonth() + 1, 1); dibujarMini(); };
+  $('#btnLado').onclick = () => $('#cal').classList.toggle('lado');
+  const menu = $('#menuVista');
+  $('#btnVista').onclick = ev => { ev.stopPropagation(); menu.hidden = !menu.hidden; };
+  menu.querySelectorAll('button').forEach(b => b.onclick = () => { menu.hidden = true; cambiarVista(b.dataset.v); });
+  document.addEventListener('click', () => { menu.hidden = true; });
+
+  document.addEventListener('keydown', ev => {
+    if (dlg.open || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+    const k = ev.key.toLowerCase();
+    const acc = { t: () => $('#btnHoy').click(), d: () => cambiarVista('dia'), w: () => cambiarVista('semana'), m: () => cambiarVista('mes'),
+      j: () => mover(1), n: () => mover(1), arrowright: () => mover(1), k: () => mover(-1), p: () => mover(-1), arrowleft: () => mover(-1),
+      c: crearRapido, escape: cerrarPop }[k];
+    if (acc) { ev.preventDefault(); acc(); }
+  });
+
+  // línea roja y franja pasada se actualizan cada minuto
+  setInterval(() => { if (st.vista !== 'mes' && !document.querySelector('.ev.arrastrando, .ev.sel')) dibujarVista(); }, 60000);
+  // al volver a la pestaña, refresca reservas de otros
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !dlg.open) cargar(); });
+
+  // ------------------------------------------------------------ inicio
+  dibujarEspacios();
+  render();
+  if (CAL.crear) {
+    if (CAL.espacioSel) st.ocultos.delete(CAL.espacioSel);
+    setTimeout(crearRapido, 50);
+  }
+})();

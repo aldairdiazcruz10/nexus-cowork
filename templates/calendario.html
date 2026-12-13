@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block titulo %}Reservas{% endblock %}
+{% block main_clase %}full{% endblock %}
+{% block contenido %}
+<div class="cal" id="cal">
+  <!-- ============ barra lateral del calendario ============ -->
+  <aside class="cal-side">
+    <button class="cal-crear" id="btnCrear" title="Crear reserva (C)">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      Crear
+    </button>
+
+    <div class="mini">
+      <div class="mini-head">
+        <b id="miniTitulo"></b>
+        <div>
+          <button class="ico-btn" id="miniPrev" aria-label="Mes anterior"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+          <button class="ico-btn" id="miniNext" aria-label="Mes siguiente"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        </div>
+      </div>
+      <div class="mini-grid" id="miniGrid"></div>
+    </div>
+
+    <div class="cal-filtros">
+      <div class="cal-filtros-head">Espacios</div>
+      <div id="listaEspacios"></div>
+    </div>
+
+    <a class="cal-lista" href="{{ url_for('reservas_lista') }}">
+      <svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      Ver como lista
+    </a>
+  </aside>
+
+  <!-- ============ área principal ============ -->
+  <section class="cal-main">
+    <header class="cal-bar">
+      <button class="btn-hoy" id="btnHoy" title="Hoy (T)">Hoy</button>
+      <button class="ico-btn grande" id="btnPrev" title="Anterior (K)" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button class="ico-btn grande" id="btnNext" title="Siguiente (J)" aria-label="Siguiente"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <h1 class="cal-titulo" id="titulo"></h1>
+      <span class="cal-cargando" id="cargando" hidden></span>
+      <div class="vista-sel">
+        <button class="btn-vista" id="btnVista" aria-haspopup="menu"><span id="vistaTxt">Semana</span>
+          <svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="currentColor"/></svg></button>
+        <div class="menu" id="menuVista" role="menu" hidden>
+          <button data-v="dia" role="menuitem">Día<kbd>D</kbd></button>
+          <button data-v="semana" role="menuitem">Semana<kbd>W</kbd></button>
+          <button data-v="mes" role="menuitem">Mes<kbd>M</kbd></button>
+        </div>
+      </div>
+      <button class="ico-btn grande menu-cal" id="btnLado" aria-label="Mostrar panel"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </header>
+    <div class="cal-vista" id="vista"></div>
+  </section>
+</div>
+
+<!-- ============ detalle de reserva ============ -->
+<div class="pop" id="pop" hidden role="dialog" aria-modal="false" tabindex="-1">
+  <div class="pop-acc" id="popAcc"></div>
+  <div class="pop-cuerpo" id="popCuerpo"></div>
+</div>
+
+<!-- ============ crear / editar ============ -->
+<dialog id="dlgReserva" class="dlg-res">
+  <form id="formReserva" novalidate>
+    <div class="dlg-top"><h2 id="dlgTitulo">Nueva reserva</h2>
+      <button type="button" class="ico-btn" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="dlg-fila">
+      <svg class="dlg-ico" viewBox="0 0 24 24"><path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+      <select id="fEspacio" required></select>
+    </div>
+    {% if yo.es_admin %}
+    <div class="dlg-fila">
+      <svg class="dlg-ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+      <select id="fCliente"></select>
+    </div>
+    {% endif %}
+    <div class="dlg-fila">
+      <svg class="dlg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <div class="dlg-horas">
+        <input type="date" id="fFecha" required>
+        <select id="fIni"></select><span>–</span><select id="fFin"></select>
+      </div>
+    </div>
+    <div class="dlg-fila">
+      <svg class="dlg-ico" viewBox="0 0 24 24"><path d="M5 5h14M5 10h14M5 15h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <input id="fNota" maxlength="255" placeholder="Agregar nota (opcional)">
+    </div>
+    <div class="dlg-precio" id="fPrecio"></div>
+    <div class="dlg-error" id="fError" hidden></div>
+    <div class="dlg-pie">
+      <button type="button" class="btn sec" data-cerrar>Cancelar</button>
+      <button class="btn" id="fGuardar">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" hidden></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CAL = {
+  espacios: {{ espacios|tojson }},
+  usuarios: {{ usuarios|tojson }},
+  esAdmin: {{ 'true' if yo.es_admin else 'false' }},
+  yoId: {{ yo.id }},
+  csrf: {{ csrf_token()|tojson }},
+  espacioSel: {{ espacio_sel|tojson }},
+  crear: {{ 'true' if crear else 'false' }},
+};
+</script>
+<script src="{{ url_for('static', filename='js/calendario.js') }}"></script>
+{% endblock %}

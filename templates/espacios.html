@@ -47,7 +47,7 @@
         {% if e.precio_txt %}{{ e.precio_txt }} <small>/ {{ e.unidad }}</small>{% else %}<small>Precio por definir</small>{% endif %}
       </div>
       <div class="acciones">
-        {% if e.activo and e.reservable %}<a class="btn chico" href="{{ url_for('reservas', espacio=e.id) }}#nueva">Reservar</a>
+        {% if e.activo and e.reservable %}<a class="btn chico" href="{{ url_for('reservas', espacio=e.id, crear=1) }}">Reservar</a>
         {% elif e.activo %}<span class="esp-nota">Consulta en recepción</span>{% endif %}
       </div>
     </div>

@@ -42,7 +42,7 @@
     </div>
   </aside>
 
-  <main class="contenido">
+  <main class="contenido {% block main_clase %}{% endblock %}">
     <button class="btn sec menu-movil" onclick="document.getElementById('lateral').classList.toggle('abierto')" style="margin-bottom:16px">☰ Menú</button>
     {% with mensajes = get_flashed_messages(with_categories=true) %}
       {% for cat, msg in mensajes %}<div class="alerta {{ cat }}">{{ msg }}</div>{% endfor %}
