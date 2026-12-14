@@ -22,7 +22,7 @@
   <script>try { if (localStorage.getItem('nexus-menu') === 'plegado') document.getElementById('app').classList.add('plegado'); } catch (e) {}</script>
   <aside class="lateral" id="lateral">
     <div class="lat-top">
-      <a class="marca" href="{{ url_for('panel') }}" aria-label="Inicio">
+      <a class="marca" href="{{ url_for('inicio') }}" aria-label="Inicio">
         <img class="logo-grande" src="{{ url_for('static', filename='img/logo.png') }}" alt="Nexus Cowork">
         <span class="logo-mini">N</span>
       </a>
@@ -31,6 +31,9 @@
       </button>
     </div>
     <nav class="nav">
+      {% if yo.es_dueno %}
+      {{ item(url_for('reportes'), ep == 'reportes', 'Reportes', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>') }}
+      {% else %}
       {{ item(url_for('panel'), ep == 'panel', 'Inicio', '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>') }}
       {{ item(url_for('reservas'), ep in ('reservas', 'reservas_lista'), 'Reservas', '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>') }}
       {% if yo.es_admin %}
@@ -46,12 +49,14 @@
       {{ item(url_for('membresias'), ep.startswith('membresia') or ep.startswith('cuota'), 'Membresías', '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>', av.atrasadas or None) }}
       {{ item(url_for('usuarios'), ep.startswith('usuario'), 'Usuarios', '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/><path d="M18.5 3.5l1 1"/>') }}
       {% endif %}
+      {% if yo.es_admin %}{{ item(url_for('reportes'), ep == 'reportes', 'Reportes', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>') }}{% endif %}
+      {% endif %}
       <div class="sep"><span>Cuenta</span></div>
       {{ item(url_for('perfil'), ep == 'perfil', 'Mi contraseña', '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>') }}
     </nav>
     <div class="yo">
       <div class="avatar" title="{{ yo.nombre }}">{{ yo.nombre[:1]|upper }}</div>
-      <div class="info"><b>{{ yo.nombre }}</b><small>{{ 'Administrador' if yo.es_admin else 'Miembro' }}</small></div>
+      <div class="info"><b>{{ yo.nombre }}</b><small>{{ yo.rol_txt }}</small></div>
       <form method="post" action="{{ url_for('logout') }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         <button class="salir" title="Cerrar sesión" aria-label="Cerrar sesión">

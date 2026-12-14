@@ -15,7 +15,7 @@
         <td><div style="display:flex;gap:10px;align-items:center"><div class="avatar" style="width:32px;height:32px;font-size:13px">{{ u.nombre[:1]|upper }}</div><b>{{ u.nombre }}</b></div></td>
         <td>{{ u.usuario }}</td>
         <td>{{ u.email }}</td>
-        <td>{% if u.es_admin %}<span class="etq am">Admin</span>{% else %}<span class="etq gris">Miembro</span>{% endif %}</td>
+        <td>{% if u.es_admin %}<span class="etq am">Admin</span>{% elif u.es_dueno %}<span class="etq azul">Dueño · reportes</span>{% else %}<span class="etq gris">Miembro</span>{% endif %}</td>
         <td>{{ u.ultimo_acceso.strftime('%d/%m/%Y %H:%M') if u.ultimo_acceso else '—' }}</td>
         <td>{% if u.activo %}<span class="etq ok">Activo</span>{% else %}<span class="etq no">Inactivo</span>{% endif %}</td>
         <td class="acciones">
@@ -41,7 +41,7 @@
     <div class="form-grid">
       <div class="f ancho"><label>Nombre completo</label><input name="nombre" id="u_nombre" required maxlength="120"></div>
       <div class="f"><label>Usuario</label><input name="usuario" id="u_usuario" required maxlength="60" autocomplete="off"></div>
-      <div class="f"><label>Rol</label><select name="rol" id="u_rol"><option value="miembro">Miembro</option><option value="admin">Administrador</option></select></div>
+      <div class="f"><label>Rol</label><select name="rol" id="u_rol"><option value="miembro">Miembro</option><option value="admin">Administrador</option><option value="dueno">Dueño (solo reportes)</option></select></div>
       <div class="f ancho"><label>Correo</label><input type="email" name="email" id="u_email" required maxlength="160"></div>
       <div class="f ancho"><label id="u_pass_lbl">Contraseña (mín. 8 caracteres)</label><input type="password" name="password" id="u_pass" minlength="8" autocomplete="new-password"></div>
     </div>

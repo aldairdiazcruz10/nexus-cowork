@@ -49,6 +49,18 @@ class Usuario(db.Model):
     def es_admin(self):
         return self.rol == "admin"
 
+    @property
+    def es_dueno(self):
+        return self.rol == "dueno"
+
+    @property
+    def ve_reportes(self):
+        return self.rol in ("admin", "dueno")
+
+    @property
+    def rol_txt(self):
+        return {"admin": "Administrador", "dueno": "Dueño · reportes", "miembro": "Miembro"}.get(self.rol, "Miembro")
+
 
 class Espacio(db.Model):
     __tablename__ = "espacios"
@@ -208,6 +220,12 @@ def cargar_usuario_y_csrf():
             g.usuario = u
         else:
             session.pop("uid", None)
+    # el dueño solo ve reportes (y puede cambiar su contraseña o salir)
+    if g.usuario and g.usuario.es_dueno and request.endpoint not in (
+            "reportes", "reportes_exportar", "perfil", "logout", "static", "login", "error"):
+        if request.path.startswith("/api/"):
+            abort(403)
+        return redirect(url_for("reportes"))
     if request.method == "POST":
         token = request.form.get("_csrf") or request.headers.get("X-CSRF")
         if not token or token != session.get("_csrf"):
@@ -246,6 +264,8 @@ def parse_hora(s):
 # ---------------------------------------------------------------- autenticación
 @app.route("/")
 def inicio():
+    if g.usuario and g.usuario.es_dueno:
+        return redirect(url_for("reportes"))
     return redirect(url_for("panel" if g.usuario else "login"))
 
 
@@ -274,7 +294,7 @@ def login():
             db.session.commit()
             nxt = request.args.get("next", "")
             if not nxt.startswith("/") or nxt.startswith("//"):
-                nxt = url_for("panel")
+                nxt = url_for("reportes") if u.es_dueno else url_for("panel")
             return redirect(nxt)
     return render_template("login.html", identificador=identificador)
 
@@ -460,6 +480,8 @@ def validar_reserva(espacio, fecha, ini, fin, excluir_id=None):
                     f"hasta el {con.fecha_fin:%d/%m/%Y}.")
     return None
 
+
+H_ATENCION = 15  # horas de atención al día (07:00 a 22:00), para calcular el % de uso
 
 METODOS_PAGO = ["Efectivo", "Yape / Plin", "Transferencia", "Tarjeta", "Depósito"]
 
@@ -825,7 +847,7 @@ def usuario_guardar():
     usuario = f.get("usuario", "").strip().lower()
     email = f.get("email", "").strip().lower()
     pwd = f.get("password", "")
-    rol = "admin" if f.get("rol") == "admin" else "miembro"
+    rol = f.get("rol") if f.get("rol") in ("admin", "dueno", "miembro") else "miembro"
     if not nombre or not usuario or "@" not in email:
         flash("Nombre, usuario y un correo válido son obligatorios.", "error")
         return redirect(url_for("usuarios"))
@@ -907,6 +929,7 @@ def inicializar():
                 "ALTER TABLE reservas ADD COLUMN IF NOT EXISTS monto NUMERIC(10,2)",
                 "ALTER TABLE reservas ADD COLUMN IF NOT EXISTS pagado BOOLEAN NOT NULL DEFAULT false",
                 "ALTER TABLE reservas ADD COLUMN IF NOT EXISTS metodo VARCHAR(30)",
+                "ALTER TABLE venta_items ADD COLUMN IF NOT EXISTS costo NUMERIC(10,2)",
             ]:
                 db.session.execute(db.text(sql))
             db.session.commit()
@@ -932,6 +955,7 @@ import clientes  # noqa: E402,F401  (directorio de clientes)
 import membresias  # noqa: E402,F401  (registra rutas y tablas de membresías)
 import tienda  # noqa: E402,F401  (productos, stock y ventas)
 import caja  # noqa: E402,F401  (caja del día y caja chica)
+import reportes  # noqa: E402,F401  (reportes para el dueño)
 
 inicializar()
 

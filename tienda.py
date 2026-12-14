@@ -74,6 +74,7 @@ class VentaItem(db.Model):
     precio = db.Column(db.Numeric(10, 2), nullable=False)
     cantidad = db.Column(db.Integer, nullable=False)
     subtotal = db.Column(db.Numeric(10, 2), nullable=False)
+    costo = db.Column(db.Numeric(10, 2))     # costo unitario al momento de la venta (para la ganancia)
 
 
 def producto_json(p):
@@ -206,7 +207,8 @@ def api_venta():
             return {"error": f"No hay stock suficiente de {p.nombre}: quedan {p.stock}."}, 409
         sub = round(float(p.precio) * cant, 2)
         total += sub
-        v.items.append(VentaItem(producto_id=p.id, nombre=p.nombre, precio=p.precio, cantidad=cant, subtotal=sub))
+        v.items.append(VentaItem(producto_id=p.id, nombre=p.nombre, precio=p.precio, cantidad=cant, subtotal=sub,
+                                 costo=p.costo))
         if p.controla_stock:
             p.stock -= cant
             db.session.add(MovStock(producto_id=p.id, tipo="venta", cantidad=-cant, venta=v, usuario_id=g.usuario.id))

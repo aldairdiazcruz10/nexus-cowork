@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block titulo %}Reportes{% endblock %}
+{% macro var_txt(v, inverso=false) -%}
+{% if v is not none %}<span class="var {{ 'sube' if (v > 0) != inverso else 'baja' }}{{ ' igual' if v == 0 }}" title="Frente a {{ anterior_txt }}">{{ '▲' if v > 0 else ('▼' if v < 0 else '•') }} {{ v|abs }}%</span>{% endif %}
+{%- endmacro %}
+{% block contenido %}
+<div class="cabecera rep-cab">
+  <div><h1>Reportes</h1><p>{{ periodo }} · comparado con {{ anterior_txt }}</p></div>
+  <div class="acciones no-print">
+    <a class="btn sec" href="{{ url_for('reportes_exportar', **request.args) }}" title="Descargar los movimientos para abrir en Excel">Descargar Excel (CSV)</a>
+    <button class="btn sec" onclick="window.print()">Imprimir / PDF</button>
+  </div>
+</div>
+
+<form class="periodo no-print" method="get" id="fPer">
+  <div class="filtros">
+    {% for k, t in [('hoy', 'Hoy'), ('semana', 'Esta semana'), ('mes', 'Este mes'), ('mes_ant', 'Mes anterior'), ('anio', 'Este año')] %}
+      <a class="chip {{ 'activo' if p == k }}" href="{{ url_for('reportes', p=k) }}">{{ t }}</a>
+    {% endfor %}
+  </div>
+  <div class="rango {{ 'activo' if p == 'rango' }}">
+    <input type="hidden" name="p" value="rango">
+    <input type="date" name="desde" value="{{ desde.isoformat() }}" aria-label="Desde">
+    <span>a</span>
+    <input type="date" name="hasta" value="{{ hasta.isoformat() }}" aria-label="Hasta">
+    <button class="btn chico">Ver</button>
+  </div>
+</form>
+
+<div class="stats rep-kpis">
+  <div class="stat destacado grande"><small>Ingresos totales</small><b>{{ ing.total|soles }}</b>{{ var_txt(var.total) }}
+    <span class="nota-kpi">{{ ant.total|soles }} en el período anterior</span></div>
+  <a class="stat" href="#alquiler"><small>Alquiler por día</small><b>{{ ing.alquiler|soles }}</b>{{ var_txt(var.alquiler) }}</a>
+  <a class="stat" href="#membresias"><small>Membresías</small><b>{{ ing.membresias|soles }}</b>{{ var_txt(var.membresias) }}</a>
+  <a class="stat" href="#tienda"><small>Tienda</small><b>{{ ing.tienda|soles }}</b>{{ var_txt(var.tienda) }}</a>
+  <a class="stat" href="#gastos"><small>Gastos</small><b class="rojo">{{ ing.gastos|soles }}</b>{{ var_txt(var.gastos, true) }}</a>
+  <div class="stat efectivo"><small>Resultado</small><b>{{ ing.resultado|soles }}</b>{{ var_txt(var.resultado) }}<span class="nota-kpi">ingresos − gastos</span></div>
+</div>
+
+<section class="bloque">
+  <h2>Ingresos {{ 'por mes' if serie.mensual else 'por día' }}
+    {% if ing.total %}<span class="reparto">
+      {% for k, t, c in [('alquiler', 'Alquiler', 'c-alq'), ('membresias', 'Membresías', 'c-mem'), ('tienda', 'Tienda', 'c-tie'), ('otros', 'Otros', 'c-otr')] %}{% if ing[k] %}<span><i class="{{ c }}"></i>{{ t }} {{ (ing[k] / ing.total * 100)|round|int }}%</span>{% endif %}{% endfor %}
+    </span>{% endif %}
+  </h2>
+  {% if ing.total or ing.gastos %}<div class="grafico"><canvas id="grafico" aria-label="Gráfico de ingresos"></canvas></div>
+  {% else %}<p class="vacio">No hay movimientos de dinero en este período.</p>{% endif %}
+</section>
+
+<!-- ======================= ALQUILER POR DÍA ======================= -->
+<section class="bloque rep-sec" id="alquiler">
+  <h2><span><i class="dot c-alq"></i>Alquiler de oficinas y espacios por día</span></h2>
+  <div class="mini-kpis">
+    <div><small>Alquileres</small><b>{{ alq.n }}</b></div>
+    <div><small>Horas alquiladas</small><b>{{ alq.horas }}</b></div>
+    <div><small>Vendido</small><b>{{ alq.vendido|soles }}</b></div>
+    <div><small>Cobrado de esos alquileres</small><b>{{ alq.cobrado|soles }}</b></div>
+    <div class="{{ 'alerta-m' if alq.por_cobrar }}"><small>Por cobrar</small><b>{{ alq.por_cobrar|soles }}</b></div>
+    <div><small>Ticket promedio</small><b>{{ alq.ticket|soles }}</b></div>
+  </div>
+  {% if alq.n %}
+  <div class="rep-2col">
+    <div>
+      <h3 class="sub-h">Por espacio</h3>
+      <table><thead><tr><th>Espacio</th><th class="der">Alquileres</th><th class="der">Horas</th><th>Uso</th><th class="der">Vendido</th></tr></thead><tbody>
+      {% for e in alq.espacios %}<tr><td><b>{{ e.nombre }}</b><small class="sub">{{ e.tipo }}</small></td><td class="der">{{ e.n }}</td><td class="der">{{ e.horas|round(1) }}</td>
+        <td><div class="uso"><div class="barra fina"><i style="width:{{ [e.uso, 100]|min }}%"></i></div><small>{{ e.uso }}%</small></div></td><td class="der"><b>{{ e.vendido|soles }}</b></td></tr>{% endfor %}
+      </tbody></table>
+      <p class="ayuda">Uso = horas alquiladas sobre las horas de atención del período (07:00–22:00).</p>
+    </div>
+    <div>
+      <h3 class="sub-h">Mejores clientes</h3>
+      <table><tbody>
+      {% for c in alq.clientes %}<tr><td><b>{{ c.nombre }}</b><small class="sub">{{ c.n }} {{ 'alquiler' if c.n == 1 else 'alquileres' }}</small></td><td class="der"><b>{{ c.vendido|soles }}</b></td></tr>{% endfor %}
+      </tbody></table>
+      {% if alq.nuevos %}<p class="ayuda">{{ alq.nuevos }} {{ 'cliente nuevo' if alq.nuevos == 1 else 'clientes nuevos' }} en el período.</p>{% endif %}
+    </div>
+  </div>
+  {% else %}<p class="vacio">Sin alquileres por día en este período.</p>{% endif %}
+</section>
+
+<!-- ======================= MEMBRESÍAS ======================= -->
+<section class="bloque rep-sec" id="membresias">
+  <h2><span><i class="dot c-mem"></i>Membresías (oficinas alquiladas por mes)</span></h2>
+  <div class="mini-kpis">
+    <div><small>Cobrado en el período</small><b>{{ mem.cobrado|soles }}</b><em>{{ mem.n_cobradas }} {{ 'cuota' if mem.n_cobradas == 1 else 'cuotas' }}</em></div>
+    <div><small>Esperado (cuotas que vencían)</small><b>{{ mem.esperado|soles }}</b>{% if mem.cumplimiento is not none %}<em>{{ mem.cumplimiento }}% pagado</em>{% endif %}</div>
+    <div class="{{ 'alerta-m' if mem.deuda }}"><small>Deuda atrasada hoy</small><b>{{ mem.deuda|soles }}</b><em>{{ mem.deudores }} {{ 'empresa' if mem.deudores == 1 else 'empresas' }}</em></div>
+    <div><small>Ingreso mensual fijo</small><b>{{ mem.mensual|soles }}</b><em>{{ mem.vigentes }} membresías vigentes</em></div>
+    <div><small>Ocupación de oficinas</small><b>{{ mem.ocupacion }}%</b><em>{{ mem.ocupadas }} de {{ mem.oficinas }}</em></div>
+    <div><small>Nuevas / renovadas</small><b>{{ mem.nuevas }} / {{ mem.renovadas }}</b><em>en el período</em></div>
+  </div>
+  {% if mem.empresas %}
+  <h3 class="sub-h">Por empresa (cuotas que vencían en el período)</h3>
+  <div class="tabla-scroll"><table><thead><tr><th>Empresa</th><th>Oficina</th><th class="der">Esperado</th><th class="der">Pagado</th><th class="der">Pendiente</th><th>Estado</th></tr></thead><tbody>
+  {% for e in mem.empresas %}<tr><td><b>{{ e.nombre }}</b></td><td>{{ e.oficinas }}</td><td class="der">{{ e.esperado|soles }}</td><td class="der">{{ e.pagado|soles }}</td>
+    <td class="der">{% if e.pendiente %}<b class="menos">{{ e.pendiente|soles }}</b>{% else %}—{% endif %}</td>
+    <td>{% if e.atrasado %}<span class="etq no">{{ e.atrasado }} atrasada{{ 's' if e.atrasado > 1 }}</span>{% elif e.pendiente %}<span class="etq gris">Pendiente</span>{% else %}<span class="etq ok">Al día</span>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="vacio">Sin cuotas de membresía en este período.</p>{% endif %}
+  {% if mem.por_vencer %}<p class="aviso-linea">⚠ {{ mem.por_vencer|length }} {{ 'membresía vence' if mem.por_vencer|length == 1 else 'membresías vencen' }} en los próximos 30 días sin renovar: {{ mem.por_vencer|map(attribute='empresa.razon_social')|join(', ') }}.</p>{% endif %}
+</section>
+
+<!-- ======================= TIENDA ======================= -->
+<section class="bloque rep-sec" id="tienda">
+  <h2><span><i class="dot c-tie"></i>Tienda y bodega</span></h2>
+  <div class="mini-kpis">
+    <div><small>Ventas</small><b>{{ tie.total|soles }}</b><em>{{ tie.n }} {{ 'venta' if tie.n == 1 else 'ventas' }}</em></div>
+    <div><small>Ganancia</small><b>{{ tie.ganancia|soles }}</b>{% if tie.margen is not none %}<em>{{ tie.margen }}% de margen</em>{% endif %}</div>
+    <div><small>Ticket promedio</small><b>{{ tie.ticket|soles }}</b></div>
+    <div><small>Compras de mercadería</small><b>{{ tie.compras|soles }}</b><em>pagadas de caja chica</em></div>
+    <div><small>Inventario actual</small><b>{{ tie.inventario|soles }}</b><em>a precio de costo</em></div>
+    <div class="{{ 'alerta-m' if tie.stock_bajo }}"><small>Stock bajo</small><b>{{ tie.stock_bajo|length }}</b><em>{{ 'productos' if tie.stock_bajo|length != 1 else 'producto' }}</em></div>
+  </div>
+  {% if tie.n %}
+  <div class="rep-2col">
+    <div>
+      <h3 class="sub-h">Productos más vendidos</h3>
+      <table><thead><tr><th>Producto</th><th class="der">Cant.</th><th class="der">Vendido</th><th class="der">Ganancia</th></tr></thead><tbody>
+      {% for p in tie.productos %}<tr><td><b>{{ p.nombre }}</b></td><td class="der">{{ p.cant }}</td><td class="der">{{ p.monto|soles }}</td><td class="der">{{ p.ganancia|soles if p.con_costo else '—' }}</td></tr>{% endfor %}
+      </tbody></table>
+      {% if tie.sin_costo > 0.01 %}<p class="ayuda">{{ tie.sin_costo|soles }} vendidos en productos sin costo registrado no entran en la ganancia (por ejemplo, impresiones).</p>{% endif %}
+    </div>
+    <div>
+      <h3 class="sub-h">Por categoría</h3>
+      {% for c, v in tie.categorias %}<div class="barra-fila"><span>{{ c }}</span><div class="barra"><i style="width:{{ v / tie.total * 100 }}%"></i></div><b>{{ v|soles }}</b></div>{% endfor %}
+      {% if tie.stock_bajo %}<h3 class="sub-h">Por reponer</h3><p class="ayuda" style="margin:0">{% for p in tie.stock_bajo %}{{ p.nombre }} ({{ p.stock }}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+    </div>
+  </div>
+  {% else %}<p class="vacio">Sin ventas en este período.</p>{% endif %}
+</section>
+
+<!-- ======================= GASTOS ======================= -->
+<section class="bloque rep-sec" id="gastos">
+  <h2><span><i class="dot c-gas"></i>Gastos de caja chica</span><span class="h2-nota">{{ gas.n }} {{ 'gasto' if gas.n == 1 else 'gastos' }} · {{ gas.total|soles }}</span></h2>
+  {% for c, v in gas.categorias %}<div class="barra-fila"><span>{{ c }}</span><div class="barra roja"><i style="width:{{ v / gas.total * 100 }}%"></i></div><b>{{ v|soles }}</b></div>
+  {% else %}<p class="vacio">Sin gastos en este período.</p>{% endfor %}
+</section>
+
+<p class="rep-pie">Generado el {{ generado.strftime('%d/%m/%Y %H:%M') }} · Nexus Cowork · Los ingresos se cuentan en la fecha en que entró el dinero.</p>
+{% endblock %}
+
+{% block scripts %}
+{% if ing.total or ing.gastos %}
+<script src="{{ url_for('static', filename='js/vendor/chart.umd.min.js') }}"></script>
+<script>
+(() => {
+  const S = {{ serie|tojson }};
+  if (!window.Chart) return;
+  Chart.defaults.font.family = '"Nunito Sans", system-ui, sans-serif';
+  Chart.defaults.color = '#5f6368';
+  const soles = v => 'S/ ' + (+v).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  new Chart(document.getElementById('grafico'), {
+    type: 'bar',
+    data: { labels: S.etiquetas, datasets: [
+      { label: 'Alquiler por día', data: S.alquiler, backgroundColor: '#3B78E7', stack: 'i', borderRadius: 3 },
+      { label: 'Membresías', data: S.membresias, backgroundColor: '#E0A800', stack: 'i', borderRadius: 3 },
+      { label: 'Tienda', data: S.tienda, backgroundColor: '#2E9E5B', stack: 'i', borderRadius: 3 },
+      { label: 'Gastos', data: S.gastos.map(v => -v), backgroundColor: '#E57373', stack: 'i', borderRadius: 3 },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, boxHeight: 12, usePointStyle: true } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${soles(Math.abs(c.raw))}`,
+          footer: items => 'Ingresos: ' + soles(items.filter(i => i.raw > 0).reduce((a, i) => a + i.raw, 0)) } } },
+      scales: { x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 16 } },
+        y: { stacked: true, grid: { color: '#eef0f4' }, ticks: { callback: v => 'S/ ' + v.toLocaleString('es-PE') } } },
+    },
+  });
+})();
+</script>
+{% endif %}
+<script>
+document.querySelectorAll('.rango input[type=date]').forEach(i => i.addEventListener('change', () => document.getElementById('fPer').submit()));
+</script>
+{% endblock %}
