@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 from datetime import datetime, date, time, timedelta
 from functools import wraps
@@ -593,7 +594,19 @@ def reservas():
                   "modalidad": "oficina" if e.alquiler_diario else e.modalidad,
                   "precio": float((e.precio_dia if e.alquiler_diario else e.precio_hora) or 0),
                   "color": COLORES_TIPO.get(e.tipo, "#5F6368")} for e in espacios]
-    cliente_sel = None
+    cliente_sel, contacto_sel = None, None
+    if g.usuario.es_admin and request.args.get("contacto", type=int):
+        from web import ContactoWeb
+        from clientes import Empresa, cliente_json
+        c = db.session.get(ContactoWeb, request.args.get("contacto", type=int))
+        if c:
+            dig = re.sub(r"\D", "", c.telefono or "")[-9:]
+            existente = next((e for e in Empresa.query.filter(Empresa.telefono.isnot(None)).all()
+                              if dig and re.sub(r"\D", "", e.telefono or "").endswith(dig)), None)
+            if existente:
+                cliente_sel = cliente_json(existente, detalle=True)
+            contacto_sel = {"id": c.id, "nombre": c.nombre, "telefono": c.telefono, "empresa": c.empresa,
+                            "servicio": c.servicio, "mensaje": c.mensaje}
     if g.usuario.es_admin and request.args.get("cliente", type=int):
         from clientes import Empresa, cliente_json
         cli = db.session.get(Empresa, request.args.get("cliente", type=int))
@@ -601,6 +614,7 @@ def reservas():
     from web import horario
     h_ini, h_fin, domingo = horario()
     return render_template("calendario.html", espacios=datos_esp, metodos=METODOS_PAGO, cliente_sel=cliente_sel,
+                           contacto_sel=contacto_sel,
                            h_ini=h_ini, h_fin=h_fin, domingo=domingo,
                            espacio_sel=request.args.get("espacio", type=int),
                            crear=request.args.get("crear") == "1")

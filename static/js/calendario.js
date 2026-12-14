@@ -556,6 +556,13 @@
     selEsp.value = datos.espacio_id || CAL.espacioSel || primero.id;
     if (!selEsp.value) selEsp.value = CAL.espacios[0].id;
     if (picker) picker.poner(datos.cliente_data || (editando ? null : CAL.clienteSel) || null);
+    const ct = !editando && CAL.contactoSel;
+    if (picker && ct && !CAL.clienteSel) {          // viene de un contacto de la web: cliente nuevo con sus datos
+      picker.abrirNuevo(ct.empresa || ct.nombre);
+      picker.campo('telefono').value = ct.telefono || '';
+      if (ct.empresa) { pickerEl.querySelector('.cp-tipo input[value="RUC"]').checked = true; picker.ajustarTipo(); picker.campo('representante').value = ct.nombre; }
+    }
+
     if (fMonto) {
       montoManual = editando && datos.monto != null;
       fMonto.value = montoManual ? datos.monto : '';
@@ -571,6 +578,7 @@
     $('#fFecha').value = datos.fecha;
     $('#fIni').value = datos.inicio; $('#fFin').value = datos.fin;
     $('#fNota').value = datos.nota || '';
+    if (ct && !datos.nota) $('#fNota').value = [ct.servicio, ct.mensaje].filter(Boolean).join(' · ').slice(0, 255);
     $('#fError').hidden = true;
     actualizarPrecio();
     dispActual = {}; [...selEsp.options].forEach(o => { o.disabled = false; o.textContent = etiquetaBase[o.value]; });
@@ -643,6 +651,11 @@
       alCerrar = null; cerrarDialogo();
       const f = parse(j.reserva.fecha);
       toast(editando ? 'Reserva actualizada' : `Reserva creada · ${fechaLarga(f)}, ${j.reserva.inicio}`);
+      if (!editando && CAL.contactoSel) {
+        try { await api(`/api/contactos/${CAL.contactoSel.id}`, { estado: 'cerrado' }); } catch {}
+        CAL.contactoSel = null;
+        setTimeout(() => { const ev = document.querySelector(`.ev[data-id="${j.reserva.id}"]`); if (ev) abrirPop(st.eventos.find(x => x.id === j.reserva.id) || j.reserva, ev); }, 700);
+      }
       st.ocultos.delete(j.reserva.espacio_id); dibujarEspacios();
       const [ra, rb] = rangoVista();
       if (f < ra || f > rb) { st.fecha = f; st.miniMes = new Date(f.getFullYear(), f.getMonth(), 1); render(); }

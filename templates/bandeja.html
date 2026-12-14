@@ -61,7 +61,8 @@
         <td class="msg">{{ c.mensaje or '—' }}</td>
         <td><select class="sel-estado e-{{ c.estado }}" onchange="estadoContacto({{ c.id }}, this.value)">
           {% for k, t in [('nuevo', 'Nuevo'), ('contactado', 'Contactado'), ('cerrado', 'Cerrado')] %}<option value="{{ k }}" {{ 'selected' if c.estado == k }}>{{ t }}</option>{% endfor %}</select></td>
-        <td><a class="btn chico" target="_blank" rel="noopener" onclick="estadoContacto({{ c.id }}, 'contactado', true)"
+        <td class="acciones"><a class="btn sec chico" href="{{ url_for('reservas', crear=1, contacto=c.id) }}" title="Crear la reserva con sus datos y generar su acceso">Crear reserva</a>
+          <a class="btn chico" target="_blank" rel="noopener" onclick="estadoContacto({{ c.id }}, 'contactado', true)"
           href="{{ wa_link(c.telefono, 'Hola ' ~ c.nombre.split(' ')[0] ~ ', te escribimos de Nexus Cowork 👋 sobre tu consulta' ~ (' por ' ~ c.servicio if c.servicio else '') ~ '.') }}">Responder</a></td>
       </tr>
     {% endfor %}
