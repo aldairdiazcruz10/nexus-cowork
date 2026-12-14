@@ -17,6 +17,14 @@
   {% if yo.es_admin %}<div class="stat"><small>Usuarios activos</small><b>{{ stats.usuarios }}</b></div>{% endif %}
 </div>
 
+{% if yo.es_admin %}{% set av = avisos_membresias() %}
+{% if av.atrasadas or av.por_vencer %}
+<div class="avisos">
+  {% if av.atrasadas %}<a class="aviso-card rojo" href="{{ url_for('membresias') }}#listado"><b>{{ av.atrasadas }} {{ 'pago atrasado' if av.atrasadas == 1 else 'pagos atrasados' }}</b><span>{{ av.deuda|soles }} por cobrar en membresías</span><em>Ver →</em></a>{% endif %}
+  {% if av.por_vencer %}<a class="aviso-card ambar" href="{{ url_for('membresias') }}#listado"><b>{{ av.por_vencer }} {{ 'membresía por vencer' if av.por_vencer == 1 else 'membresías por vencer' }}</b><span>en los próximos 30 días, sin renovar</span><em>Ver →</em></a>{% endif %}
+</div>
+{% endif %}{% endif %}
+
 <div class="dos-col">
   <section class="bloque">
     <h2>Próximas reservas <a class="btn sec chico" href="{{ url_for('reservas_lista') }}">Ver todas</a></h2>

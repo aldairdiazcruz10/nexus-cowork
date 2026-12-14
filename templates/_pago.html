@@ -1,0 +1,56 @@
+{# Ventana para registrar o ver un pago. Se abre con abrirPago(boton) usando data-* del botón #}
+<dialog id="dlgPago" class="dlg-pago">
+  <div class="dlg-top"><h2 id="pTitulo">Registrar pago</h2>
+    <button type="button" class="ico-btn" onclick="dlgPago.close()" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+  <p class="p-sub" id="pSub"></p>
+
+  <form method="post" id="pForm">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="form-grid">
+      <div class="f"><label>Monto recibido (S/)</label><input type="number" name="monto" id="pMonto" min="0" step="0.01" required></div>
+      <div class="f"><label>Fecha de pago</label><input type="date" name="fecha_pago" id="pFecha" required></div>
+      <div class="f"><label>Método</label><select name="metodo">{% for m in metodos %}<option>{{ m }}</option>{% endfor %}</select></div>
+      <div class="f"><label>N.° de operación</label><input name="operacion" maxlength="60" placeholder="Opcional"></div>
+      <div class="f ancho"><label>Nota</label><input name="nota" maxlength="255" placeholder="Opcional"></div>
+    </div>
+    <div class="pie"><button type="button" class="btn sec" onclick="dlgPago.close()">Cancelar</button><button class="btn">Marcar como pagado</button></div>
+  </form>
+
+  <div id="pInfo" hidden>
+    <dl class="p-datos" id="pDatos"></dl>
+    <form method="post" id="pAnular" class="pie" onsubmit="return confirm('¿Deshacer este pago? La cuota volverá a quedar pendiente.')">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn peligro">Deshacer pago</button>
+      <button type="button" class="btn" onclick="dlgPago.close()">Listo</button>
+    </form>
+  </div>
+</dialog>
+<script>
+function abrirPago(b){
+  const d = b.dataset;
+  pSub.textContent = `${d.empresa} · ${d.periodo} · vence ${d.vence}`;
+  const pagado = d.pagado === '1';
+  pTitulo.textContent = pagado ? 'Pago registrado' : 'Registrar pago';
+  pForm.hidden = pagado; pInfo.hidden = !pagado;
+  if (pagado) {
+    pDatos.innerHTML = '';
+    [['Monto', d.montoPagado], ['Fecha', d.fechaPago], ['Método', d.metodo], ['Operación', d.operacion], ['Nota', d.nota]]
+      .filter(x => x[1]).forEach(([k, v]) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; pDatos.append(dt, dd); });
+    pAnular.action = d.anular;
+  } else {
+    pForm.action = d.pagar;
+    pMonto.value = d.monto;
+    const h = new Date(); pFecha.value = `${h.getFullYear()}-${String(h.getMonth()+1).padStart(2,'0')}-${String(h.getDate()).padStart(2,'0')}`;
+  }
+  dlgPago.showModal();
+}
+</script>
+{% macro boton_pago(q, clase='btn chico', texto='Registrar pago', titulo='') -%}
+<button type="button" class="{{ clase }}" onclick="abrirPago(this)"
+  data-empresa="{{ q.contrato.empresa.razon_social }}" data-periodo="{{ q.periodo|mes }}" data-vence="{{ q.vence|f }}"
+  data-monto="{{ '%.2f'|format(q.monto) }}" data-pagado="{{ '1' if q.pagado else '0' }}"
+  data-pagar="{{ url_for('cuota_pagar', qid=q.id) }}" data-anular="{{ url_for('cuota_anular', qid=q.id) }}"
+  data-monto-pagado="{{ (q.monto_pagado or q.monto)|soles if q.pagado else '' }}" data-fecha-pago="{{ q.fecha_pago|f if q.fecha_pago else '' }}"
+  data-metodo="{{ q.metodo or '' }}" data-operacion="{{ q.operacion or '' }}" data-nota="{{ q.nota or '' }}"
+  {% if titulo %}title="{{ titulo }}" aria-label="{{ titulo }}"{% endif %}>{{ texto }}</button>
+{%- endmacro %}

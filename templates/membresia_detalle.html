@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% from "_pago.html" import boton_pago %}
+{% block titulo %}{{ c.empresa.razon_social }}{% endblock %}
+{% block contenido %}
+{% set e = c.empresa %}
+<div class="cabecera">
+  <div>
+    <a class="volver" href="{{ url_for('membresias') }}">← Membresías</a>
+    <h1>{{ e.razon_social }} <span class="etq {{ ESTADOS_CONTRATO[c.estado][1] }} etq-h1">{{ ESTADOS_CONTRATO[c.estado][0] }}</span></h1>
+    <p>{{ c.espacio.nombre }} · {{ c.fecha_inicio|f }} – {{ c.fecha_fin|f }}</p>
+  </div>
+  <div class="acciones">
+    {% if not c.cancelado %}
+      {% set ren = c.renovado %}
+      {% if ren %}<a class="btn sec" href="{{ url_for('membresia_detalle', cid=ren.id) }}">Ver renovación →</a>
+      {% else %}<a class="btn" href="{{ url_for('membresia_form', renovar=c.id) }}">Renovar</a>{% endif %}
+      <a class="btn sec" href="{{ url_for('membresia_form', cid=c.id) }}">Editar</a>
+      <button class="btn peligro" onclick="dlgCancelar.showModal()">Cancelar membresía</button>
+    {% else %}
+      <form method="post" action="{{ url_for('membresia_reactivar', cid=c.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn sec">Reactivar</button></form>
+    {% endif %}
+  </div>
+</div>
+
+{% if c.cuotas_atrasadas %}
+<div class="alerta error">Tiene {{ c.cuotas_atrasadas|length }} {{ 'cuota atrasada' if c.cuotas_atrasadas|length == 1 else 'cuotas atrasadas' }} por {{ c.deuda|soles }}. La más antigua venció hace {{ c.cuotas_atrasadas[0].dias_atraso }} días.</div>
+{% elif c.estado == 'por_vencer' and not c.renovado %}
+<div class="alerta aviso">Esta membresía vence en {{ c.dias_restantes }} días ({{ c.fecha_fin|f }}). ¿La renuevas?</div>
+{% endif %}
+
+<div class="det-grid">
+  <section class="bloque">
+    <h2>Membresía</h2>
+    {% if c.estado in ('en_curso', 'por_vencer') %}
+      <div class="vig-grande">
+        <div class="barra {{ 'ambar' if c.estado == 'por_vencer' }}"><i style="width:{{ c.progreso }}%"></i></div>
+        <div class="vig-txt"><span>{{ c.fecha_inicio|f }}</span><b>Quedan {{ c.dias_restantes }} días</b><span>{{ c.fecha_fin|f }}</span></div>
+      </div>
+    {% endif %}
+    <dl class="datos">
+      <dt>Oficina / plan</dt><dd>{{ c.espacio.nombre }} <small>{{ c.espacio.tipo }}</small></dd>
+      <dt>Aforo</dt><dd>{{ c.aforo }} {{ 'persona' if c.aforo == 1 else 'personas' }}</dd>
+      <dt>Plazo</dt><dd>{{ c.plazo_meses }} {{ 'mes' if c.plazo_meses == 1 else 'meses' }}</dd>
+      <dt>Costo mensual</dt><dd><b>{{ c.monto_mensual|soles }}</b>{% if c.detraccion %} <span class="tag-det">Detracción</span>{% endif %}</dd>
+      <dt>Día de pago</dt><dd>{{ c.dia_pago }} de cada mes</dd>
+      {% if c.cancelado %}<dt>Cancelada</dt><dd>{{ c.fecha_cancelacion|f }}</dd>{% endif %}
+      {% if c.notas %}<dt>Notas</dt><dd>{{ c.notas }}</dd>{% endif %}
+    </dl>
+    <h3 class="sub-h">Beneficios al mes</h3>
+    <div class="benef">
+      <div><b>{{ c.horas_sala }}</b><span>h sala de reuniones</span></div>
+      <div><b>{{ c.horas_oficina }}</b><span>h oficina privada</span></div>
+      <div><b>{{ c.impresiones }}</b><span>impresiones</span></div>
+    </div>
+  </section>
+
+  <section class="bloque">
+    <h2>Empresa <button class="btn sec chico" onclick="dlgEmpresa.showModal()">Editar</button></h2>
+    <dl class="datos">
+      <dt>RUC</dt><dd>{{ e.ruc or '—' }}</dd>
+      <dt>Representante</dt><dd>{{ e.representante or '—' }}</dd>
+      <dt>Correo</dt><dd>{% if e.email %}<a href="mailto:{{ e.email }}">{{ e.email }}</a>{% else %}—{% endif %}</dd>
+      <dt>Teléfono</dt><dd>{% if e.telefono %}<a href="tel:{{ e.telefono|replace(' ', '') }}">{{ e.telefono }}</a>{% else %}—{% endif %}</dd>
+      <dt>Dirección SUNAT</dt><dd>{% if e.direccion_sunat == 'nexus' %}<span class="etq ok">Registrada en Nexus</span>{% else %}<span class="etq gris">Otra dirección</span>{% endif %}</dd>
+      {% if e.notas %}<dt>Notas</dt><dd>{{ e.notas }}</dd>{% endif %}
+    </dl>
+    {% if otros %}
+    <h3 class="sub-h">Otras membresías de esta empresa</h3>
+    {% for o in otros %}
+      <a class="otro-con" href="{{ url_for('membresia_detalle', cid=o.id) }}">
+        <span><b>{{ o.espacio.nombre }}</b> · {{ o.fecha_inicio|f }} – {{ o.fecha_fin|f }}</span>
+        <span class="etq {{ ESTADOS_CONTRATO[o.estado][1] }}">{{ ESTADOS_CONTRATO[o.estado][0] }}</span>
+      </a>
+    {% endfor %}
+    {% endif %}
+  </section>
+</div>
+
+<section class="bloque">
+  {% set pagadas = c.cuotas|selectattr('pagado')|list %}
+  <h2>Cronograma de pagos <span class="h2-nota">{{ pagadas|length }} de {{ c.cuotas|length }} pagadas</span></h2>
+  <div class="tabla-scroll">
+  <table>
+    <thead><tr><th>Mes</th><th>Vence</th><th>Monto</th><th>Estado</th><th>Pago</th><th></th></tr></thead>
+    <tbody>
+    {% for q in c.cuotas %}
+      <tr class="{{ 'fila-atraso' if q.estado == 'atrasado' }}">
+        <td><b>{{ (q.periodo|mes)|capitalize }}</b></td>
+        <td>{{ q.vence|f }}</td>
+        <td>{{ q.monto|soles }}</td>
+        <td><span class="etq {{ ESTADOS_CUOTA[q.estado][1] }}">{{ ESTADOS_CUOTA[q.estado][0] }}{% if q.estado == 'atrasado' %} · {{ q.dias_atraso }} d{% endif %}</span></td>
+        <td>{% if q.pagado %}{{ q.fecha_pago|f }}{% if q.metodo %} · {{ q.metodo }}{% endif %}{% if q.operacion %} <small>Op. {{ q.operacion }}</small>{% endif %}{% else %}—{% endif %}</td>
+        <td class="acciones">
+          {% if q.pagado %}{{ boton_pago(q, 'btn sec chico', 'Ver pago') }}{% else %}{{ boton_pago(q, 'btn chico' if q.estado in ('atrasado', 'por_pagar') else 'btn sec chico') }}{% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="vacio">Sin cuotas.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+{% include "_pago.html" %}
+
+<dialog id="dlgEmpresa">
+  <form method="post" action="{{ url_for('empresa_guardar', eid=e.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <h2>Datos de la empresa</h2>
+    <div class="form-grid">
+      <div class="f ancho"><label>Razón social o nombre comercial</label><input name="razon_social" required maxlength="160" value="{{ e.razon_social }}"></div>
+      <div class="f"><label>RUC</label><input name="ruc" inputmode="numeric" maxlength="11" pattern="\d{11}" value="{{ e.ruc or '' }}"></div>
+      <div class="f"><label>Representante legal</label><input name="representante" maxlength="160" value="{{ e.representante or '' }}"></div>
+      <div class="f"><label>Correo</label><input type="email" name="email" maxlength="160" value="{{ e.email or '' }}"></div>
+      <div class="f"><label>Teléfono</label><input name="telefono" maxlength="40" value="{{ e.telefono or '' }}"></div>
+      <div class="f ancho"><label>Dirección fiscal (SUNAT)</label>
+        <div class="seg">
+          <label><input type="radio" name="direccion_sunat" value="nexus" {{ 'checked' if e.direccion_sunat == 'nexus' }}><span>Registrada en Nexus</span></label>
+          <label><input type="radio" name="direccion_sunat" value="otra" {{ 'checked' if e.direccion_sunat != 'nexus' }}><span>Otra dirección</span></label>
+        </div></div>
+      <div class="f ancho"><label>Notas</label><input name="notas" maxlength="500" value="{{ e.notas or '' }}"></div>
+    </div>
+    <div class="pie"><button type="button" class="btn sec" onclick="dlgEmpresa.close()">Cancelar</button><button class="btn">Guardar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgCancelar">
+  <form method="post" action="{{ url_for('membresia_cancelar', cid=c.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <h2>Cancelar membresía</h2>
+    <p class="ayuda" style="margin:0 0 14px">La oficina queda libre desde esa fecha. Se quitan las cuotas no pagadas de los meses siguientes; las ya pagadas se conservan.</p>
+    <div class="f"><label>Cancelar desde</label><input type="date" name="fecha" value="{{ hoy.isoformat() }}" required></div>
+    <div class="pie"><button type="button" class="btn sec" onclick="dlgCancelar.close()">Volver</button><button class="btn peligro">Cancelar membresía</button></div>
+  </form>
+</dialog>
+{% endblock %}

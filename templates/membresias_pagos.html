@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_pago.html" import boton_pago %}
+{% block titulo %}Pagos {{ anio }}{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div>
+    <a class="volver" href="{{ url_for('membresias') }}">← Membresías</a>
+    <h1>Pagos de membresías</h1>
+    <p>Haz clic en un mes para registrar el pago o ver el detalle.</p>
+  </div>
+  <div class="anio-sel">
+    <a class="ico-btn" href="{{ url_for('membresias_pagos', anio=anio-1) }}" aria-label="Año anterior"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></a>
+    <b>{{ anio }}</b>
+    <a class="ico-btn" href="{{ url_for('membresias_pagos', anio=anio+1) }}" aria-label="Año siguiente"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></a>
+  </div>
+</div>
+
+<div class="leyenda-pagos">
+  <span><i class="pc pagado">✓</i>Pagado</span><span><i class="pc atrasado">!</i>Atrasado</span>
+  <span><i class="pc por_pagar"></i>Vence en 7 días</span><span><i class="pc pendiente"></i>Pendiente</span><span><i class="pc vacio"></i>Sin contrato</span>
+</div>
+
+<section class="bloque sin-pad">
+  <div class="tabla-scroll">
+  <table class="grilla-pagos">
+    <thead><tr><th class="fija">Empresa</th>{% for m in meses %}<th class="{{ 'mes-actual' if anio == hoy.year and loop.index == hoy.month }}">{{ m[:3]|capitalize }}</th>{% endfor %}<th>Deuda</th></tr></thead>
+    <tbody>
+    {% for c, por_mes in filas %}
+      <tr>
+        <td class="fija"><a href="{{ url_for('membresia_detalle', cid=c.id) }}"><b>{{ c.empresa.razon_social }}</b></a>
+          <small>{{ c.espacio.nombre }} · {{ c.monto_mensual|soles }}{% if c.cancelado %} · cancelada{% endif %}</small></td>
+        {% for m in range(1, 13) %}
+          {% set q = por_mes.get(m) %}
+          <td class="{{ 'mes-actual' if anio == hoy.year and m == hoy.month }}">
+            {% if q %}{{ boton_pago(q, 'pc ' ~ q.estado, '✓' if q.pagado else ('!' if q.estado == 'atrasado' else ''), (q.periodo|mes) ~ ' · ' ~ ESTADOS_CUOTA[q.estado][0]) }}
+            {% else %}<span class="pc vacio"></span>{% endif %}
+          </td>
+        {% endfor %}
+        <td class="deuda">{% if c.deuda %}<b>{{ c.deuda|soles }}</b>{% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="14" class="vacio">No hay membresías en {{ anio }}.</td></tr>
+    {% endfor %}
+    </tbody>
+    {% if filas %}
+    <tfoot>
+      <tr><td class="fija"><b>Cobrado</b><small>de lo esperado</small></td>
+        {% for t in totales %}<td class="tot">{% if t.esperado %}<b>{{ '{:,.0f}'.format(t.cobrado) }}</b><small>{{ '{:,.0f}'.format(t.esperado) }}</small>{% endif %}</td>{% endfor %}
+        <td></td></tr>
+    </tfoot>
+    {% endif %}
+  </table>
+  </div>
+</section>
+{% include "_pago.html" %}
+{% endblock %}

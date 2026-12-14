@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block titulo %}Membresías{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div><h1>Membresías</h1><p>Oficinas y planes mensuales alquilados a empresas</p></div>
+  <div class="acciones">
+    <a class="btn sec" href="{{ url_for('membresias_pagos') }}">Pagos {{ hoy.year }}</a>
+    <a class="btn" href="{{ url_for('membresia_form') }}">+ Nueva membresía</a>
+  </div>
+</div>
+
+<div class="stats kpis">
+  <div class="stat">
+    <small>Oficinas ocupadas</small>
+    <b>{{ kpi.ocupadas }}<span class="de"> / {{ kpi.oficinas }}</span></b>
+    <div class="barra"><i style="width:{{ (kpi.ocupadas / kpi.oficinas * 100) if kpi.oficinas else 0 }}%"></i></div>
+  </div>
+  <div class="stat">
+    <small>Ingreso mensual</small>
+    <b>{{ kpi.ingreso|soles }}</b>
+    <span class="nota-kpi">membresías vigentes</span>
+  </div>
+  <div class="stat">
+    <small>Cobrado en {{ hoy|mes }}</small>
+    <b>{{ kpi.cobrado_mes|soles }}</b>
+    <div class="barra verde"><i style="width:{{ (kpi.cobrado_mes / kpi.esperado_mes * 100) if kpi.esperado_mes else 0 }}%"></i></div>
+    <span class="nota-kpi">de {{ kpi.esperado_mes|soles }} esperados</span>
+  </div>
+  <a class="stat {{ 'alerta-kpi' if kpi.deuda }}" href="#listado" onclick="filtrar('deuda')">
+    <small>Pagos atrasados</small>
+    <b>{{ kpi.deuda|soles }}</b>
+    <span class="nota-kpi">{{ kpi.deudores }} {{ 'empresa' if kpi.deudores == 1 else 'empresas' }} con deuda</span>
+  </a>
+  <a class="stat {{ 'aviso-kpi' if kpi.por_vencer }}" href="#listado" onclick="filtrar('por_vencer')">
+    <small>Por vencer (30 días)</small>
+    <b>{{ kpi.por_vencer }}</b>
+    <span class="nota-kpi">sin renovar todavía</span>
+  </a>
+</div>
+
+{% if pisos %}
+<section class="bloque">
+  <h2>Mapa de oficinas
+    <span class="leyenda"><i class="l-libre"></i>Libre <i class="l-ocupada"></i>Ocupada <i class="l-vence"></i>Por vencer <i class="l-deuda"></i>Con deuda</span>
+  </h2>
+  {% for piso, ofis in pisos.items() %}
+  <div class="piso">
+    <div class="piso-nom">{{ piso }}</div>
+    <div class="ofis">
+      {% for e in ofis %}
+        {% set c = ocupacion.get(e.id) %}
+        {% if c %}
+          {% set clase = 'deuda' if c.cuotas_atrasadas else ('vence' if c.estado == 'por_vencer' else ('proximo' if c.estado == 'proximo' else 'ocupada')) %}
+          <a class="ofi {{ clase }}" href="{{ url_for('membresia_detalle', cid=c.id) }}" title="{{ c.empresa.razon_social }} · hasta {{ c.fecha_fin|f }}">
+            <span class="ofi-n">{{ e|ofi_corta }}</span>
+            <span class="ofi-emp">{{ c.empresa.razon_social }}</span>
+            <span class="ofi-det">{% if c.estado == 'proximo' %}Desde {{ c.fecha_inicio|f }}{% elif c.cuotas_atrasadas %}Debe {{ c.deuda|soles }}{% else %}Hasta {{ c.fecha_fin|f }}{% endif %}</span>
+          </a>
+        {% else %}
+          <a class="ofi libre" href="{{ url_for('membresia_form', espacio=e.id) }}" title="Alquilar {{ e.nombre }}">
+            <span class="ofi-n">{{ e|ofi_corta }}</span>
+            <span class="ofi-emp">Libre</span>
+            <span class="ofi-det">{{ e.capacidad }} {{ 'persona' if e.capacidad == 1 else 'personas' }} · alquilar →</span>
+          </a>
+        {% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="bloque" id="listado">
+  <div class="lista-top">
+    <div class="filtros" id="filtros">
+      <button class="chip activo" data-f="vigentes">Vigentes</button>
+      <button class="chip" data-f="por_vencer">Por vencer</button>
+      <button class="chip" data-f="deuda">Con deuda</button>
+      <button class="chip" data-f="vencido">Vencidas</button>
+      <button class="chip" data-f="cancelado">Canceladas</button>
+      <button class="chip" data-f="todas">Todas</button>
+    </div>
+    <input type="search" class="buscar" id="buscar" placeholder="Buscar empresa, RUC u oficina…">
+  </div>
+  <div class="tabla-scroll">
+  <table class="tabla-mem">
+    <thead><tr><th>Empresa</th><th>Oficina / plan</th><th>Vigencia</th><th>Mensualidad</th><th>Pagos</th><th>Estado</th></tr></thead>
+    <tbody>
+    {% for c in contratos %}
+      {% set ren = c.renovado %}
+      <tr class="fila-link" data-estado="{{ c.estado }}" data-deuda="{{ 1 if c.cuotas_atrasadas else 0 }}"
+          data-texto="{{ (c.empresa.razon_social ~ ' ' ~ (c.empresa.ruc or '') ~ ' ' ~ c.espacio.nombre ~ ' ' ~ (c.empresa.representante or ''))|lower }}"
+          onclick="location.href='{{ url_for('membresia_detalle', cid=c.id) }}'">
+        <td><a class="emp" href="{{ url_for('membresia_detalle', cid=c.id) }}">{{ c.empresa.razon_social }}</a>
+          <small>{{ c.empresa.ruc or 'Sin RUC' }}{% if c.empresa.representante %} · {{ c.empresa.representante }}{% endif %}</small></td>
+        <td><b>{{ c.espacio.nombre }}</b><small>{{ c.espacio.tipo }} · {{ c.aforo }} {{ 'persona' if c.aforo == 1 else 'personas' }}</small></td>
+        <td class="vig">
+          <span>{{ c.fecha_inicio|f }} – {{ c.fecha_fin|f }}</span>
+          {% if c.estado in ('en_curso', 'por_vencer') %}
+            <div class="barra fina {{ 'ambar' if c.estado == 'por_vencer' }}"><i style="width:{{ c.progreso }}%"></i></div>
+            <small>{{ c.plazo_meses }} {{ 'mes' if c.plazo_meses == 1 else 'meses' }} · quedan {{ c.dias_restantes }} días</small>
+          {% elif c.estado == 'vencido' %}<small>Venció hace {{ -c.dias_restantes }} días</small>
+          {% elif c.estado == 'proximo' %}<small>Empieza en {{ (c.fecha_inicio - hoy).days }} días</small>
+          {% else %}<small>Cancelada el {{ c.fecha_cancelacion|f }}</small>{% endif %}
+        </td>
+        <td><b>{{ c.monto_mensual|soles }}</b><small>Día {{ c.dia_pago }}{% if c.detraccion %} · <span class="tag-det">Detracción</span>{% endif %}</small></td>
+        <td>
+          {% if c.cuotas_atrasadas %}
+            <span class="etq no">{{ c.cuotas_atrasadas|length }} atrasada{{ 's' if c.cuotas_atrasadas|length > 1 }}</span><small>Debe {{ c.deuda|soles }}</small>
+          {% elif c.proxima_cuota %}
+            {% set q = c.proxima_cuota %}<span class="etq {{ ESTADOS_CUOTA[q.estado][1] }}">{{ 'Vence ' ~ q.vence.strftime('%d/%m') if q.estado == 'por_pagar' else 'Al día' }}</span><small>Próxima: {{ q.vence|f }}</small>
+          {% elif c.cuotas %}<span class="etq ok">Todo pagado</span>
+          {% else %}<span class="etq gris">Sin cuotas</span>{% endif %}
+        </td>
+        <td>
+          <span class="etq {{ ESTADOS_CONTRATO[c.estado][1] }}">{{ ESTADOS_CONTRATO[c.estado][0] }}</span>
+          {% if ren %}<small>Renovada</small>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="vacio" id="sinResultados" hidden>No hay membresías con ese filtro.</p>
+  {% if not contratos %}<p class="vacio">Todavía no registras membresías. <a class="link-amarillo" href="{{ url_for('membresia_form') }}">Crea la primera</a>.</p>{% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let filtro = 'vigentes';
+const filas = [...document.querySelectorAll('.tabla-mem tbody tr')];
+function aplicar() {
+  const t = buscar.value.trim().toLowerCase();
+  let n = 0;
+  filas.forEach(f => {
+    const e = f.dataset.estado;
+    const ok = {
+      vigentes: ['en_curso', 'por_vencer', 'proximo'].includes(e),
+      por_vencer: e === 'por_vencer', deuda: f.dataset.deuda === '1',
+      vencido: e === 'vencido', cancelado: e === 'cancelado', todas: true,
+    }[filtro] && (!t || f.dataset.texto.includes(t));
+    f.hidden = !ok; if (ok) n++;
+  });
+  sinResultados.hidden = n > 0 || !filas.length;
+}
+function filtrar(f) {
+  filtro = f;
+  document.querySelectorAll('#filtros .chip').forEach(c => c.classList.toggle('activo', c.dataset.f === f));
+  aplicar();
+}
+document.querySelectorAll('#filtros .chip').forEach(c => c.onclick = () => filtrar(c.dataset.f));
+buscar.addEventListener('input', aplicar);
+aplicar();
+</script>
+{% endblock %}

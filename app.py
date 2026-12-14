@@ -604,6 +604,8 @@ def inicializar():
         db.session.commit()
 
 
+import membresias  # noqa: E402,F401  (registra rutas y tablas de membresías)
+
 inicializar()
 
 if __name__ == "__main__":
