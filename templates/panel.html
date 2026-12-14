@@ -55,12 +55,13 @@
   </section>
 
   <section class="bloque">
-    <h2>Disponibilidad de hoy</h2>
+    <h2>Disponibilidad ahora <a class="btn sec chico" href="{{ url_for('reservas', vista='espacios') }}">Ver por espacio</a></h2>
+    {% set estados = estado_ahora(espacios) %}
     {% for e in espacios %}
       <div class="mini-esp">
         {{ icono(e.tipo) }}
         <div class="mini-txt"><b>{{ e.nombre }}</b><small>{{ e.capacidad }} {{ 'persona' if e.capacidad == 1 else 'personas' }} · {{ {'hora':'por hora','dia':'por día','mes':'mensual'}[e.modalidad] }}</small></div>
-        {% if e.id in ocupados %}<span class="etq am">Con reservas</span>{% else %}<span class="etq ok">Libre</span>{% endif %}
+        {% set est = estados[e.id] %}<span class="etq est-{{ est[0] }}" {% if est[2] %}title="{{ est[2] }}"{% endif %}>{{ est[1] }}</span>
       </div>
     {% else %}
       <p class="vacio">Aún no hay espacios.</p>

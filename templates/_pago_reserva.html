@@ -1,0 +1,89 @@
+{# Pagos de una reserva (en partes). Se abre con abrirPagoReserva(id, alTerminar) #}
+<dialog id="dlgPR" class="dlg-pago dlg-pr">
+  <div class="dlg-top"><h2>Pagos de la reserva</h2>
+    <button type="button" class="ico-btn" onclick="dlgPR.close()" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+  <p class="p-sub" id="prSub"></p>
+  <div class="pr-resumen">
+    <div><small>Total</small><b id="prTotal"></b></div>
+    <div><small>Pagado</small><b id="prPagado"></b></div>
+    <div class="saldo"><small>Saldo</small><b id="prSaldo"></b></div>
+  </div>
+  <div class="barra verde pr-barra"><i id="prBarra"></i></div>
+  <ul class="pr-lista" id="prLista"></ul>
+  <form id="prForm" class="pr-form">
+    <h3 id="prFormTit">Registrar pago</h3>
+    <div class="form-grid">
+      <div class="f"><label>Monto (S/)</label><input type="number" id="prMonto" min="0.01" step="0.01" required></div>
+      <div class="f"><label>Método</label><select id="prMetodo">{% for m in metodos_pago %}<option>{{ m }}</option>{% endfor %}</select></div>
+      <div class="f"><label>Fecha del pago</label><input type="date" id="prFecha" required></div>
+    </div>
+    <div class="pr-rapidos" id="prRapidos"></div>
+    <div class="dlg-error" id="prError" hidden></div>
+    <div class="pie"><button type="button" class="btn sec" onclick="dlgPR.close()">Cerrar</button><button class="btn" id="prGuardar">Registrar pago</button></div>
+  </form>
+  <div class="pie" id="prListo" hidden><button type="button" class="btn" onclick="dlgPR.close()">Listo</button></div>
+</dialog>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const soles = v => 'S/ ' + (+v || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const hoyISO = () => { const h = new Date(); return `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`; };
+  let actual = null, alTerminar = null, cambio = false;
+
+  function pintar(r) {
+    actual = r;
+    const [y, m, d] = r.fecha.split('-');
+    $('prSub').textContent = `${r.cliente || ''} · ${r.espacio} · ${d}/${m}/${y}, ${r.inicio}–${r.fin}`;
+    $('prTotal').textContent = r.total ? soles(r.total) : 'Sin monto';
+    $('prPagado').textContent = soles(r.pagado_total);
+    $('prSaldo').textContent = soles(r.saldo);
+    $('prSaldo').parentElement.classList.toggle('cero', !r.saldo);
+    $('prBarra').style.width = r.total ? Math.min(100, r.pagado_total / r.total * 100) + '%' : '0';
+    const ul = $('prLista'); ul.innerHTML = '';
+    (r.pagos || []).forEach((p, i) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="n">${i === 0 && r.pagos.length > 1 ? 'Adelanto' : `Pago ${i + 1}`}</span><span>${esc(p.fecha)}${p.metodo ? ' · ' + esc(p.metodo) : ''}</span><b>${soles(p.monto)}</b>`;
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'btn-ico'; x.title = 'Anular este pago'; x.setAttribute('aria-label', 'Anular este pago');
+      x.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      x.onclick = async () => {
+        if (!confirm(`¿Anular el pago de ${soles(p.monto)} del ${p.fecha}?`)) return;
+        try { const j = await postJSON(`/api/reservas/${r.id}/pagos/${p.id}/anular`, {}); cambio = true; pintar(j.reserva); }
+        catch (e) { $('prError').textContent = e.message; $('prError').hidden = false; }
+      };
+      li.appendChild(x); ul.appendChild(li);
+    });
+    if (!r.pagos?.length) ul.innerHTML = '<li class="vacio-li">Todavía no hay pagos.</li>';
+    const pendiente = r.saldo > 0 || !r.total;
+    $('prForm').hidden = !pendiente; $('prListo').hidden = pendiente;
+    $('prFormTit').textContent = r.pagado_total ? 'Registrar otro pago' : 'Registrar pago';
+    $('prMonto').value = r.saldo ? r.saldo.toFixed(2) : '';
+    $('prFecha').value = hoyISO(); $('prError').hidden = true;
+    const rap = $('prRapidos'); rap.innerHTML = '';
+    if (r.saldo > 1) [['Todo el saldo', r.saldo], ['La mitad', Math.round(r.saldo / 2 * 100) / 100]].forEach(([t, v]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = `${t} · ${soles(v)}`;
+      b.onclick = () => { $('prMonto').value = v.toFixed(2); $('prMonto').focus(); }; rap.appendChild(b);
+    });
+  }
+
+  window.abrirPagoReserva = async (id, cb) => {
+    alTerminar = cb || null; cambio = false;
+    try {
+      const r = await fetch(`/api/reservas/${id}`); const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'No se pudo abrir la reserva.');
+      pintar(j.reserva); $('dlgPR').showModal(); setTimeout(() => $('prMonto').select(), 40);
+    } catch (e) { alert(e.message); }
+  };
+  $('dlgPR').addEventListener('close', () => { if (cambio) (alTerminar ? alTerminar(actual) : location.reload()); });
+  $('prForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = $('prGuardar'); btn.disabled = true;
+    try {
+      const j = await postJSON(`/api/reservas/${actual.id}/pagos`, { monto: $('prMonto').value, metodo: $('prMetodo').value, fecha: $('prFecha').value });
+      cambio = true; pintar(j.reserva);
+      if (!j.reserva.saldo) setTimeout(() => $('dlgPR').close(), 500);
+    } catch (x) { $('prError').textContent = x.message; $('prError').hidden = false; }
+    finally { btn.disabled = false; }
+  });
+})();
+</script>

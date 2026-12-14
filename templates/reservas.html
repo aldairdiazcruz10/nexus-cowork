@@ -46,11 +46,18 @@
         {% if yo.es_admin %}<td>{% if r.cliente %}<a class="link-negro" href="{{ url_for('cliente_ficha', cid=r.cliente_id) }}">{{ r.cliente.razon_social }}</a><small class="sub">{{ r.cliente.tipo_doc }} {{ r.cliente.ruc }}</small>{% else %}{{ r.usuario.nombre }}<small class="sub">Usuario del sistema</small>{% endif %}</td>{% endif %}
         <td>{{ r.total|soles if r.total else '—' }}</td>
         <td>
-          {% if r.estado != 'confirmada' %}<span class="etq no">Cancelada</span>
+          {% if r.estado != 'confirmada' %}<span class="etq no">Cancelada</span>{% if yo.es_admin and r.pagado_total %}<small class="sub">Pagó {{ r.pagado_total|soles }}</small>{% endif %}
           {% elif yo.es_admin %}
-            {% if r.pagado %}<span class="etq ok">Pagado</span>{% if r.metodo %}<small class="sub">{{ r.metodo }}</small>{% endif %}
-            {% elif r.cliente_id or r.total %}<button class="btn chico" onclick="cobrar(this)" data-id="{{ r.id }}" data-monto="{{ '%.2f'|format(r.total or 0) }}" data-quien="{{ r.quien }}" data-esp="{{ r.espacio.nombre }}">Cobrar</button>
-            {% else %}<span class="etq gris">Uso interno</span>{% endif %}
+            {% set ep = r.estado_pago %}
+            {% if ep == 'sin_costo' and not r.cliente_id %}<span class="etq gris">Uso interno</span>
+            {% else %}
+              <button class="pago-btn {{ ep }}" onclick="abrirPagoReserva({{ r.id }})" title="Ver o registrar pagos">
+                <span class="etq {{ ESTADOS_PAGO[ep][1] }}">{{ ESTADOS_PAGO[ep][0] }}</span>
+                {% if ep == 'parcial' %}<small>Pagó {{ r.pagado_total|soles }} · falta {{ r.saldo|soles }}</small>
+                {% elif ep == 'pagado' %}<small>{{ r.pagos|length }} {{ 'pago' if r.pagos|length == 1 else 'pagos' }}{% if r.metodo %} · {{ r.metodo }}{% endif %}</small>
+                {% else %}<small>Cobrar {{ r.saldo|soles if r.saldo else '' }}</small>{% endif %}
+              </button>
+            {% endif %}
           {% else %}<span class="etq ok">Confirmada</span>{% endif %}
         </td>
         <td class="acciones">
@@ -68,6 +75,16 @@
   {% else %}
     <p class="vacio">{% if filtro == 'hoy' %}No hay alquileres este día. <a class="link-amarillo" href="{{ url_for('reservas', vista='dia', fecha=dia.isoformat()) }}">Abrir el calendario</a>{% else %}No hay reservas para mostrar.{% endif %}</p>
   {% endif %}
+  {% if caja and caja.pagos %}
+    <h3 class="sub-h">Pagos de alquileres recibidos este día</h3>
+    <table><tbody>
+    {% for p in caja.pagos %}{% set r = p.reserva %}
+      <tr><td><b>{{ r.quien }}</b><small class="sub">{{ r.espacio.nombre }} · reserva del {{ r.fecha|f }}{% if r.fecha != dia %} <span class="etq azul">Adelanto</span>{% endif %}{% if r.estado != 'confirmada' %} <span class="etq no">Reserva cancelada</span>{% endif %}</small></td>
+        <td>{{ p.monto|soles }}</td><td>{{ p.metodo or '—' }}</td>
+        <td><button class="btn sec chico" onclick="abrirPagoReserva({{ r.id }})">Ver pagos</button></td></tr>
+    {% endfor %}
+    </tbody></table>
+  {% endif %}
   {% if caja and caja.cuotas %}
     <h3 class="sub-h">Membresías cobradas este día</h3>
     <table><tbody>
@@ -76,37 +93,5 @@
   {% endif %}
 </section>
 
-{% if yo.es_admin %}
-<dialog id="dlgCobro" class="dlg-pago">
-  <form id="fCobro">
-    <h2>Cobrar alquiler</h2>
-    <p class="p-sub" id="cSub"></p>
-    <div class="form-grid">
-      <div class="f"><label>Monto (S/)</label><input type="number" id="cMonto" min="0" step="0.01" required></div>
-      <div class="f"><label>Método</label><select id="cMetodo">{% for m in metodos %}<option>{{ m }}</option>{% endfor %}</select></div>
-    </div>
-    <div class="dlg-error" id="cError" hidden></div>
-    <div class="pie"><button type="button" class="btn sec" onclick="dlgCobro.close()">Cancelar</button><button class="btn">Marcar como pagado</button></div>
-  </form>
-</dialog>
-{% endif %}
-{% endblock %}
-{% block scripts %}
-{% if yo.es_admin %}
-<script>
-let cobroId = null;
-function cobrar(b) {
-  cobroId = b.dataset.id; cSub.textContent = `${b.dataset.quien} · ${b.dataset.esp}`;
-  cMonto.value = b.dataset.monto; cError.hidden = true; dlgCobro.showModal(); cMonto.select();
-}
-fCobro.addEventListener('submit', async e => {
-  e.preventDefault();
-  const r = await fetch(`/api/reservas/${cobroId}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': {{ csrf_token()|tojson }} },
-    body: JSON.stringify({ monto: cMonto.value, pagado: true, metodo: cMetodo.value }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { cError.textContent = j.error || 'No se pudo registrar el cobro.'; cError.hidden = false; return; }
-  location.reload();
-});
-</script>
-{% endif %}
+{% if yo.es_admin %}{% include "_pago_reserva.html" %}{% endif %}
 {% endblock %}

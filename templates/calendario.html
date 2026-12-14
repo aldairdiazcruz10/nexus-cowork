@@ -46,6 +46,7 @@
           <svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="currentColor"/></svg></button>
         <div class="menu" id="menuVista" role="menu" hidden>
           <button data-v="dia" role="menuitem">Día<kbd>D</kbd></button>
+          <button data-v="espacios" role="menuitem">Por espacio<kbd>E</kbd></button>
           <button data-v="semana" role="menuitem">Semana<kbd>W</kbd></button>
           <button data-v="mes" role="menuitem">Mes<kbd>M</kbd></button>
         </div>
@@ -88,14 +89,23 @@
       <svg class="dlg-ico" viewBox="0 0 24 24"><path d="M5 5h14M5 10h14M5 15h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <input id="fNota" maxlength="255" placeholder="Agregar nota (opcional)">
     </div>
+    <div class="dlg-disp" id="fDisp" hidden></div>
     <div class="dlg-precio" id="fPrecio"></div>
     {% if yo.es_admin %}
     <div class="dlg-fila dlg-cobro">
       <svg class="dlg-ico" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-      <div class="cobro">
-        <label class="monto-in"><span>S/</span><input type="number" id="fMonto" min="0" step="0.01" placeholder="0.00" aria-label="Monto a cobrar"></label>
-        <label class="check-linea"><input type="checkbox" id="fPagado"> Pagado</label>
-        <select id="fMetodo" aria-label="Método de pago">{% for m in metodos %}<option>{{ m }}</option>{% endfor %}</select>
+      <div class="cobro-grid">
+        <label class="cobro-campo"><small>Total</small><span class="monto-in"><span>S/</span><input type="number" id="fMonto" min="0" step="0.01" placeholder="0.00"></span></label>
+        <div class="cobro-nuevo" id="cobroNuevo">
+          <div class="cobro-campo"><small title="Adelanto o pago completo">Paga ahora</small>
+            <span class="monto-in"><span>S/</span><input type="number" id="fAcuenta" min="0" step="0.01" placeholder="0.00" aria-label="Monto que paga ahora"></span>
+            <span class="rapidos"><button type="button" class="mini-link" id="fTodo">Todo</button><button type="button" class="mini-link" id="fMitad">Mitad</button></span></div>
+          <label class="cobro-campo"><small>Método</small><select id="fMetodo">{% for m in metodos %}<option>{{ m }}</option>{% endfor %}</select></label>
+        </div>
+        <div class="cobro-edit" id="cobroEdit" hidden>
+          <span id="cobroEstado"></span>
+          <button type="button" class="btn sec chico" id="fPagos">Pagos</button>
+        </div>
       </div>
     </div>
     {% endif %}
@@ -108,6 +118,7 @@
 </dialog>
 
 <div class="toast" id="toast" hidden></div>
+{% if yo.es_admin %}{% include "_pago_reserva.html" %}{% endif %}
 {% endblock %}
 
 {% block scripts %}

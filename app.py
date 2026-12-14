@@ -123,6 +123,42 @@ class Reserva(db.Model):
     def quien(self):
         return self.cliente.razon_social if self.cliente else self.usuario.nombre
 
+    # ---------- pagos (puede pagarse en partes: adelanto + saldo)
+    @property
+    def pagado_total(self):
+        return round(sum(float(p.monto) for p in self.pagos), 2)
+
+    @property
+    def saldo(self):
+        return round(max(0.0, (self.total or 0) - self.pagado_total), 2)
+
+    @property
+    def estado_pago(self):
+        if not self.total:
+            return "pagado" if self.pagado_total else "sin_costo"
+        if self.saldo <= 0.005:
+            return "pagado"
+        return "parcial" if self.pagado_total > 0 else "pendiente"
+
+    def sincronizar_pago(self):
+        self.pagado = self.estado_pago == "pagado" and bool(self.pagos)
+        self.metodo = self.pagos[-1].metodo if self.pagos else None
+
+
+class ReservaPago(db.Model):
+    __tablename__ = "reserva_pagos"
+    id = db.Column(db.Integer, primary_key=True)
+    reserva_id = db.Column(db.Integer, db.ForeignKey("reservas.id"), nullable=False, index=True)
+    monto = db.Column(db.Numeric(10, 2), nullable=False)
+    fecha = db.Column(db.Date, nullable=False, default=date.today)   # día en que entró el dinero
+    metodo = db.Column(db.String(30))
+    nota = db.Column(db.String(255))
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=datetime.now)
+
+    reserva = db.relationship("Reserva", backref=db.backref("pagos", order_by="ReservaPago.id",
+                                                            cascade="all, delete-orphan"))
+
 
 TIPOS_ESPACIO = ["Sala de reuniones", "Auditorio", "Oficina privada", "Oficina virtual",
                  "Escritorio fijo", "Escritorio flex", "Espacio flex", "Zona flex taller", "Convenio"]
@@ -256,6 +292,38 @@ def logout():
 
 
 # ---------------------------------------------------------------- panel
+def estado_ahora(espacios):
+    """Para cada espacio: ¿está ocupado en este momento, libre o tomado por una membresía?"""
+    hoy, ahora = date.today(), datetime.now().time()
+    res = {}
+    rs = Reserva.query.filter(Reserva.fecha == hoy, Reserva.estado == "confirmada").order_by(Reserva.hora_inicio).all()
+    from membresias import Contrato
+    con = {c.espacio_id: c for c in Contrato.query.filter(
+        Contrato.cancelado.is_(False), Contrato.fecha_inicio <= hoy, Contrato.fecha_fin >= hoy).all()}
+    for e in espacios:
+        if e.alquiler_diario and e.id in con:
+            res[e.id] = ("bloq", "Alquilada por mes", con[e.id].empresa.razon_social if g.usuario.es_admin else None)
+            continue
+        delas = [r for r in rs if r.espacio_id == e.id]
+        actual = next((r for r in delas if r.hora_inicio <= ahora < r.hora_fin), None)
+        if actual:
+            fin = actual.hora_fin
+            for r in delas:   # reservas seguidas: ocupado hasta que realmente se libere
+                if r.hora_inicio <= fin < r.hora_fin:
+                    fin = r.hora_fin
+            res[e.id] = ("ocupado", f"Ocupado hasta {fin:%H:%M}", actual.quien if g.usuario.es_admin else None)
+            continue
+        prox = next((r for r in delas if r.hora_inicio > ahora), None)
+        if prox:
+            res[e.id] = ("pronto", f"Libre hasta {prox.hora_inicio:%H:%M}", None)
+        else:
+            res[e.id] = ("libre", "Libre", None)
+    return res
+
+
+app.jinja_env.globals["estado_ahora"] = estado_ahora
+
+
 @app.route("/panel")
 @login_requerido
 def panel():
@@ -273,12 +341,12 @@ def panel():
     }
     if g.usuario.es_admin:
         from membresias import Cuota
-        alq = [r for r in reservas_hoy.all() if r.pagado]
+        pagos = ReservaPago.query.filter(ReservaPago.fecha == date.today()).all()
         cuotas = Cuota.query.filter(Cuota.pagado.is_(True), Cuota.fecha_pago == date.today()).all()
-        stats["ingreso_alquiler"] = sum(float(r.monto or 0) for r in alq)
+        stats["ingreso_alquiler"] = sum(float(p.monto) for p in pagos)
         stats["ingreso_membresia"] = sum(float(q.monto_pagado or q.monto) for q in cuotas)
         stats["ingreso_hoy"] = stats["ingreso_alquiler"] + stats["ingreso_membresia"]
-        stats["por_cobrar_hoy"] = sum(r.total for r in reservas_hoy.all() if not r.pagado and r.cliente_id)
+        stats["por_cobrar_hoy"] = sum(r.saldo for r in reservas_hoy.all() if r.cliente_id or r.total)
     ocupados = {r.espacio_id for r in reservas_hoy.all()}
     activos = Espacio.query.filter_by(activo=True).order_by(Espacio.nombre).all()
     espacios = [e for e in activos if e.reservable and not e.alquiler_diario]
@@ -394,19 +462,46 @@ def validar_reserva(espacio, fecha, ini, fin, excluir_id=None):
 METODOS_PAGO = ["Efectivo", "Yape / Plin", "Transferencia", "Tarjeta", "Depósito"]
 
 
+ESTADOS_PAGO = {"pagado": ("Pagado", "ok"), "parcial": ("Pago parcial", "am"),
+                "pendiente": ("Sin pagar", "no"), "sin_costo": ("Sin costo", "gris")}
+app.jinja_env.globals["ESTADOS_PAGO"] = ESTADOS_PAGO
+app.jinja_env.globals["metodos_pago"] = METODOS_PAGO
+
+
+def registrar_pago(r, monto, metodo=None, fecha=None, nota=None):
+    """Agrega un pago (adelanto o saldo). Devuelve un mensaje de error o None."""
+    try:
+        monto = round(float(monto), 2)
+    except (TypeError, ValueError):
+        return "Escribe un monto válido."
+    if monto <= 0:
+        return "El monto del pago debe ser mayor a cero."
+    if r.total and monto > r.saldo + 0.005:
+        return f"El pago (S/ {monto:,.2f}) supera el saldo pendiente (S/ {r.saldo:,.2f})."
+    r.pagos.append(ReservaPago(monto=monto, metodo=metodo if metodo in METODOS_PAGO else None,
+                               fecha=fecha or date.today(), nota=(nota or "").strip()[:255] or None,
+                               usuario_id=g.usuario.id if g.get("usuario") else None))
+    r.sincronizar_pago()
+    return None
+
+
 def aplicar_cobro(r, d):
-    """Monto, estado de pago y método (solo administración)."""
+    """Monto total y, si viene, un pago (adelanto o completo). Devuelve error o None."""
     if "monto" in d:
         try:
-            r.monto = max(0.0, float(d["monto"])) if d["monto"] not in (None, "") else None
+            nuevo = max(0.0, float(d["monto"])) if d["monto"] not in (None, "") else None
         except (TypeError, ValueError):
-            pass
-    if "pagado" in d:
-        r.pagado = bool(d["pagado"])
-    if "metodo" in d:
-        r.metodo = d["metodo"] if d["metodo"] in METODOS_PAGO else None
-    if not r.pagado:
-        r.metodo = None
+            return "Escribe un monto válido."
+        if nuevo is not None and nuevo + 0.005 < r.pagado_total:
+            return f"El total no puede ser menor a lo ya pagado (S/ {r.pagado_total:,.2f})."
+        r.monto = nuevo
+    pago = d.get("pago")
+    if isinstance(pago, dict) and pago.get("monto") not in (None, "", 0, "0"):
+        return registrar_pago(r, pago.get("monto"), pago.get("metodo"))
+    if d.get("pagado") is True and r.saldo > 0:      # compatibilidad: "pagado" = paga todo el saldo
+        return registrar_pago(r, r.saldo, d.get("metodo"))
+    r.sincronizar_pago()
+    return None
 
 
 def leer_datos_reserva(d):
@@ -432,6 +527,10 @@ def reserva_json(r):
         "total": round(r.total, 2) if ver_todo else None,
         "monto": float(r.monto) if (admin and r.monto is not None) else None,
         "pagado": r.pagado if ver_todo else None, "metodo": r.metodo if admin else None,
+        "estado_pago": r.estado_pago if admin else None,
+        "pagado_total": r.pagado_total if admin else None, "saldo": r.saldo if admin else None,
+        "pagos": [{"id": p.id, "monto": float(p.monto), "fecha": p.fecha.strftime("%d/%m/%Y"), "metodo": p.metodo}
+                  for p in r.pagos] if admin else None,
         "propia": propia, "editable": ver_todo,
         "titulo": (r.quien if admin and not propia else ("Mi reserva" if ver_todo else "Reservado")),
     }
@@ -474,16 +573,16 @@ def reservas_lista():
         lista = q.all()
         from membresias import Cuota
         cuotas = Cuota.query.filter(Cuota.pagado.is_(True), Cuota.fecha_pago == dia).all()
+        pagos = ReservaPago.query.filter(ReservaPago.fecha == dia).order_by(ReservaPago.id).all()
         caja = {
-            "cobrado": sum(float(r.monto or 0) for r in lista if r.pagado),
-            "por_cobrar": sum(r.total for r in lista if not r.pagado and r.cliente_id),
+            "cobrado": sum(float(p.monto) for p in pagos),
+            "por_cobrar": sum(r.saldo for r in lista if r.cliente_id or r.total),
             "membresias": sum(float(c.monto_pagado or c.monto) for c in cuotas),
-            "cuotas": cuotas,
+            "cuotas": cuotas, "pagos": pagos,
         }
         por_metodo = {}
-        for r in lista:
-            if r.pagado:
-                por_metodo[r.metodo or "Sin indicar"] = por_metodo.get(r.metodo or "Sin indicar", 0) + float(r.monto or 0)
+        for p in pagos:
+            por_metodo[p.metodo or "Sin indicar"] = por_metodo.get(p.metodo or "Sin indicar", 0) + float(p.monto)
         for c in cuotas:
             por_metodo[c.metodo or "Sin indicar"] = por_metodo.get(c.metodo or "Sin indicar", 0) + float(c.monto_pagado or c.monto)
         caja["por_metodo"] = sorted(por_metodo.items(), key=lambda x: -x[1])
@@ -509,7 +608,55 @@ def api_reservas():
     lista = Reserva.query.filter(Reserva.fecha >= desde, Reserva.fecha <= hasta,
                                  Reserva.estado == "confirmada") \
         .order_by(Reserva.fecha, Reserva.hora_inicio).all()
-    return {"reservas": [reserva_json(r) for r in lista]}
+    return {"reservas": [reserva_json(r) for r in lista], "bloqueos": bloqueos_membresia(desde, hasta)}
+
+
+def bloqueos_membresia(desde, hasta):
+    """Oficinas tomadas por una membresía en el rango: no se pueden alquilar por día."""
+    from membresias import Contrato
+    q = Contrato.query.filter(Contrato.fecha_inicio <= hasta, Contrato.fecha_fin >= desde,
+                              db.or_(Contrato.cancelado.is_(False), Contrato.fecha_cancelacion > desde))
+    res = []
+    for c in q.all():
+        if not c.espacio.alquiler_diario:
+            continue
+        fin = min(c.fecha_fin, c.fecha_cancelacion - timedelta(days=1)) if c.cancelado and c.fecha_cancelacion else c.fecha_fin
+        res.append({"espacio_id": c.espacio_id, "desde": c.fecha_inicio.isoformat(), "hasta": fin.isoformat(),
+                    "empresa": c.empresa.razon_social if g.usuario.es_admin else "Membresía",
+                    "contrato_id": c.id if g.usuario.es_admin else None})
+    return res
+
+
+@app.route("/api/disponibilidad")
+@login_requerido
+def api_disponibilidad():
+    """Estado de cada espacio para una fecha y horario: libre, ocupado o con membresía."""
+    try:
+        fecha = datetime.strptime(request.args["fecha"], "%Y-%m-%d").date()
+        ini, fin = parse_hora(request.args["inicio"]), parse_hora(request.args["fin"])
+    except (KeyError, ValueError):
+        return {"error": "Fecha u horario inválido."}, 400
+    excluir = request.args.get("excluir", type=int)
+    res = {}
+    bloq = {b["espacio_id"]: b for b in bloqueos_membresia(fecha, fecha)}
+    choques = Reserva.query.filter(Reserva.fecha == fecha, Reserva.estado == "confirmada",
+                                   Reserva.hora_inicio < fin, Reserva.hora_fin > ini)
+    if excluir:
+        choques = choques.filter(Reserva.id != excluir)
+    por_espacio = {}
+    for r in choques.order_by(Reserva.hora_inicio).all():
+        por_espacio.setdefault(r.espacio_id, []).append(r)
+    for e in espacios_reservables():
+        if e.id in bloq:
+            res[e.id] = {"estado": "membresia", "motivo": f"Alquilada por mes{' a ' + bloq[e.id]['empresa'] if g.usuario.es_admin else ''}"}
+        elif e.id in por_espacio:
+            rs = por_espacio[e.id]
+            quien = f" ({rs[0].quien})" if g.usuario.es_admin else ""
+            res[e.id] = {"estado": "ocupado",
+                         "motivo": f"Ocupado {rs[0].hora_inicio:%H:%M}–{rs[-1].hora_fin:%H:%M}{quien}"}
+        else:
+            res[e.id] = {"estado": "libre", "motivo": ""}
+    return {"espacios": res}
 
 
 @app.route("/api/reservas", methods=["POST"])
@@ -533,9 +680,12 @@ def api_reserva_crear():
     r = Reserva(usuario_id=g.usuario.id, espacio_id=espacio.id, fecha=fecha, hora_inicio=ini,
                 hora_fin=fin, nota=(d.get("nota") or "").strip()[:255],
                 cliente_id=cliente.id if cliente else None)
-    if g.usuario.es_admin:
-        aplicar_cobro(r, d)
     db.session.add(r)
+    if g.usuario.es_admin:
+        err = aplicar_cobro(r, d)
+        if err:
+            db.session.rollback()
+            return {"error": err}, 400
     db.session.commit()
     return {"reserva": reserva_json(r)}, 201
 
@@ -574,9 +724,55 @@ def api_reserva_editar(rid):
             r.cliente_id = cliente.id
         elif "cliente_id" in d and d["cliente_id"] is None:
             r.cliente_id = None
-        aplicar_cobro(r, d)
+        err = aplicar_cobro(r, d)
+        if err:
+            db.session.rollback()
+            return {"error": err}, 400
     db.session.commit()
     db.session.refresh(r)
+    return {"reserva": reserva_json(r)}
+
+
+@app.route("/api/reservas/<int:rid>")
+@login_requerido
+def api_reserva_ver(rid):
+    r = db.session.get(Reserva, rid)
+    if not r:
+        return {"error": "La reserva no existe."}, 404
+    if r.usuario_id != g.usuario.id and not g.usuario.es_admin:
+        return {"error": "No puedes ver esta reserva."}, 403
+    return {"reserva": reserva_json(r)}
+
+
+@app.route("/api/reservas/<int:rid>/pagos", methods=["POST"])
+@solo_admin
+def api_reserva_pago(rid):
+    r = db.session.get(Reserva, rid)
+    if not r or r.estado != "confirmada":
+        return {"error": "La reserva no existe o está cancelada."}, 404
+    d = request.get_json(silent=True) or {}
+    try:
+        fecha = datetime.strptime(d["fecha"], "%Y-%m-%d").date() if d.get("fecha") else date.today()
+    except ValueError:
+        return {"error": "Fecha de pago inválida."}, 400
+    err = registrar_pago(r, d.get("monto"), d.get("metodo"), fecha, d.get("nota"))
+    if err:
+        db.session.rollback()
+        return {"error": err}, 400
+    db.session.commit()
+    return {"reserva": reserva_json(r)}
+
+
+@app.route("/api/reservas/<int:rid>/pagos/<int:pid>/anular", methods=["POST"])
+@solo_admin
+def api_reserva_pago_anular(rid, pid):
+    p = db.session.get(ReservaPago, pid)
+    if not p or p.reserva_id != rid:
+        return {"error": "Ese pago no existe."}, 404
+    r = p.reserva
+    r.pagos.remove(p)
+    r.sincronizar_pago()
+    db.session.commit()
     return {"reserva": reserva_json(r)}
 
 
@@ -710,6 +906,11 @@ def inicializar():
             ]:
                 db.session.execute(db.text(sql))
             db.session.commit()
+        # reservas marcadas como pagadas antes de existir los pagos en partes → un pago por el total
+        for r in Reserva.query.filter(Reserva.pagado.is_(True)).all():
+            if not r.pagos and r.total:
+                r.pagos.append(ReservaPago(monto=r.total, metodo=r.metodo, fecha=r.fecha))
+        db.session.commit()
         if not Usuario.query.first():
             admin = Usuario(nombre="Administrador",
                             usuario=os.environ.get("ADMIN_USER", "admin"),

@@ -182,8 +182,8 @@ def cliente_ficha(cid):
     activas = [r for r in reservas if r.estado == "confirmada"]
     resumen = {
         "visitas": len(activas),
-        "gastado": sum(float(r.monto or 0) for r in activas if r.pagado),
-        "por_cobrar": sum(float(r.total or 0) for r in activas if not r.pagado and r.fecha <= date.today()),
+        "gastado": sum(r.pagado_total for r in reservas),
+        "por_cobrar": sum(r.saldo for r in activas if r.fecha <= date.today()),
         "membresias": sum(float(q.monto_pagado or q.monto) for con in c.contratos for q in con.cuotas if q.pagado),
     }
     return render_template("cliente_ficha.html", c=c, reservas=reservas, resumen=resumen,

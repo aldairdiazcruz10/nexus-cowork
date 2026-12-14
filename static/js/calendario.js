@@ -39,9 +39,11 @@
     miniMes: null,
     ocultos: new Set(guardado.ocultos || []),
     eventos: [],
+    bloqueos: [],
     rango: null,
   };
-  if (!['dia', 'semana', 'mes'].includes(st.vista)) st.vista = 'semana';
+  const VISTAS = { dia: 'Día', espacios: 'Por espacio', semana: 'Semana', mes: 'Mes' };
+  if (!VISTAS[st.vista]) st.vista = 'semana';
   st.miniMes = new Date(st.fecha.getFullYear(), st.fecha.getMonth(), 1);
   const persistir = () => { try { localStorage.setItem('nexus-cal', JSON.stringify({ vista: st.vista, ocultos: [...st.ocultos] })); } catch {} };
 
@@ -60,7 +62,7 @@
   }
 
   function rangoVista() {
-    if (st.vista === 'dia') return [st.fecha, st.fecha];
+    if (st.vista === 'dia' || st.vista === 'espacios') return [st.fecha, st.fecha];
     if (st.vista === 'semana') { const i = inicioSemana(st.fecha); return [i, addDias(i, 6)]; }
     const i = inicioSemana(new Date(st.fecha.getFullYear(), st.fecha.getMonth(), 1));
     return [i, addDias(i, 41)];
@@ -74,7 +76,7 @@
     try {
       const j = await api(`/api/reservas?desde=${ymd(a)}&hasta=${ymd(b)}`);
       if (n !== pedido) return;
-      st.eventos = j.reservas;
+      st.eventos = j.reservas; st.bloqueos = j.bloqueos || [];
     } catch (e) { toast(e.message, true); }
     finally { clearTimeout(t); $('#cargando').hidden = true; }
     dibujarVista();
@@ -88,7 +90,7 @@
     url.searchParams.delete('crear'); url.searchParams.delete('espacio');
     history.replaceState(null, '', url);
     persistir();
-    $('#vistaTxt').textContent = { dia: 'Día', semana: 'Semana', mes: 'Mes' }[st.vista];
+    $('#vistaTxt').textContent = VISTAS[st.vista];
     $('#titulo').textContent = tituloVista();
     dibujarMini();
     dibujarVista();   // dibuja enseguida con lo que hay, luego refresca
@@ -97,6 +99,7 @@
 
   function tituloVista() {
     const f = st.fecha;
+    if (st.vista === 'espacios') return `${DIAS[f.getDay()]}, ${f.getDate()} de ${MESES[f.getMonth()]}`;
     if (st.vista === 'dia') return esMovil() ? `${f.getDate()} ${MESES[f.getMonth()].slice(0, 3)}. ${f.getFullYear()}` : `${f.getDate()} de ${MESES[f.getMonth()]} de ${f.getFullYear()}`;
     if (st.vista === 'mes') return `${MESES[f.getMonth()]} de ${f.getFullYear()}`;
     const a = inicioSemana(f), b = addDias(a, 6);
@@ -108,7 +111,7 @@
   }
 
   function mover(dir) {
-    if (st.vista === 'dia') st.fecha = addDias(st.fecha, dir);
+    if (st.vista === 'dia' || st.vista === 'espacios') st.fecha = addDias(st.fecha, dir);
     else if (st.vista === 'semana') st.fecha = addDias(st.fecha, 7 * dir);
     else st.fecha = new Date(st.fecha.getFullYear(), st.fecha.getMonth() + dir, 1);
     st.miniMes = new Date(st.fecha.getFullYear(), st.fecha.getMonth(), 1);
@@ -126,9 +129,15 @@
   function dibujarVista() {
     const v = $('#vista');
     const scroll = v.querySelector('.cg-body')?.scrollTop;
+    const scrollX = v.querySelector('.cg-x')?.scrollLeft;
     v.innerHTML = '';
     if (st.vista === 'mes') v.appendChild(vistaMes());
-    else v.appendChild(vistaTiempo(st.vista === 'dia' ? [st.fecha] : [...Array(7)].map((_, i) => addDias(inicioSemana(st.fecha), i)), scroll));
+    else if (st.vista === 'espacios') {
+      const esp = CAL.espacios.filter(e => !st.ocultos.has(e.id));
+      if (!esp.length) { v.appendChild(el('p', 'cal-vacio grande', 'Marca al menos un espacio en la lista de la izquierda.')); return; }
+      v.appendChild(vistaTiempo(esp.map(e => ({ fecha: st.fecha, espacio: e })), scroll, scrollX));
+    }
+    else v.appendChild(vistaTiempo((st.vista === 'dia' ? [st.fecha] : [...Array(7)].map((_, i) => addDias(inicioSemana(st.fecha), i))).map(d => ({ fecha: d })), scroll));
   }
 
   // ------------------------------------------------------------ mini calendario
@@ -138,7 +147,7 @@
     const g = $('#miniGrid'); g.innerHTML = '';
     DOW_1.forEach(d => g.appendChild(el('span', 'mini-dow', d)));
     const ini = inicioSemana(m), t = hoy();
-    const [ra, rb] = st.vista === 'semana' ? rangoVista() : [st.fecha, st.fecha];
+    const [ra, rb] = rangoVista();
     for (let i = 0; i < 42; i++) {
       const d = addDias(ini, i);
       const b = el('button', 'mini-dia', d.getDate());
@@ -167,14 +176,25 @@
   }
 
   // ------------------------------------------------------------ vista día / semana
-  function vistaTiempo(dias, scrollPrev) {
+  const bloqueoDe = (espacioId, fecha) => st.bloqueos.find(b => b.espacio_id === espacioId && b.desde <= fecha && b.hasta >= fecha);
+
+  function vistaTiempo(cols, scrollPrev, scrollX) {
     const t = hoy();
-    const raiz = el('div', 'cg');
-    raiz.style.setProperty('--n', dias.length);
+    const porEspacio = cols.some(c => c.espacio);
+    const raiz = el('div', 'cg' + (porEspacio ? ' por-espacio' : ''));
+    raiz.style.setProperty('--n', cols.length);
 
     const cab = el('div', 'cg-head');
     cab.appendChild(el('div', 'cg-tz', 'GMT-05'));
-    dias.forEach(d => {
+    cols.forEach(({ fecha: d, espacio: e }) => {
+      if (e) {
+        const b = bloqueoDe(e.id, ymd(d));
+        const h = el('div', 'cg-dh esp' + (b ? ' bloq' : ''));
+        h.innerHTML = `<span class="esp-dot" style="background:${e.color}"></span><b>${esc(e.nombre)}</b><small>${b ? 'Membresía' : `${e.capacidad} ${e.capacidad === 1 ? 'pers.' : 'pers.'}`}</small>`;
+        h.title = e.nombre;
+        cab.appendChild(h);
+        return;
+      }
       const h = el('div', 'cg-dh' + (mismoDia(d, t) ? ' hoy' : '') + (d < t ? ' pasado' : ''));
       h.innerHTML = `<span class="dow">${DOW[d.getDay()]}</span><button class="dnum" title="Ver el día">${d.getDate()}</button>`;
       h.querySelector('.dnum').onclick = () => cambiarVista('dia', d);
@@ -192,26 +212,41 @@
     interior.appendChild(gut);
 
     const evs = visibles();
-    dias.forEach(d => {
+    cols.forEach(({ fecha: d, espacio: e }) => {
+      const clave = ymd(d);
       const col = el('div', 'cg-col' + (d < t ? ' pasado' : ''));
-      col.dataset.fecha = ymd(d);
-      // franja ya pasada de hoy
+      col.dataset.fecha = clave;
+      if (e) col.dataset.espacio = e.id;
       if (mismoDia(d, t)) {
         const p = Math.min(Math.max(ahoraMin() - H_INI * 60, 0), (H_FIN - H_INI) * 60);
         if (p > 0) { const z = el('div', 'cg-pasado'); z.style.height = p / 60 * PX_H + 'px'; col.appendChild(z); }
       }
-      colocarEventos(col, evs.filter(e => e.fecha === ymd(d)));
+      const b = e && bloqueoDe(e.id, clave);
+      if (b) {
+        col.classList.add('bloqueada');
+        const blk = el('div', 'bloqueo-mes', `<b>Alquilada por mes</b><span>${esc(b.empresa)}</span><small>hasta ${b.hasta.split('-').reverse().join('/')}</small>`);
+        if (b.contrato_id) { blk.classList.add('link'); blk.onclick = () => { location.href = `/membresias/${b.contrato_id}`; }; }
+        col.appendChild(blk);
+      }
+      colocarEventos(col, evs.filter(x => x.fecha === clave && (!e || x.espacio_id === e.id)));
       if (mismoDia(d, t)) col.appendChild(lineaAhora());
-      habilitarSeleccion(col);
+      if (!b) habilitarSeleccion(col);
       interior.appendChild(col);
     });
     cuerpo.appendChild(interior);
     raiz.appendChild(cuerpo);
 
+    let contenedor = raiz;
+    if (porEspacio) {
+      contenedor = el('div', 'cg-x');
+      raiz.style.minWidth = `${64 + cols.length * 128}px`;
+      contenedor.appendChild(raiz);
+    }
     requestAnimationFrame(() => {
-      cuerpo.scrollTop = scrollPrev ?? Math.max(0, ((dias.some(d => mismoDia(d, t)) ? ahoraMin() / 60 - 1.5 : 8) - H_INI) * PX_H);
+      cuerpo.scrollTop = scrollPrev ?? Math.max(0, ((cols.some(c => mismoDia(c.fecha, t)) ? ahoraMin() / 60 - 1.5 : 8) - H_INI) * PX_H);
+      if (porEspacio && scrollX) contenedor.scrollLeft = scrollX;
     });
-    return raiz;
+    return contenedor;
   }
 
   function lineaAhora() {
@@ -254,8 +289,8 @@
     d.innerHTML = corto
       ? `<div class="ev-l1"><b>${tit}</b>, ${aHora(a)}</div>`
       : `<div class="ev-l1"><b>${tit}</b></div><div class="ev-l2">${aHora(a)} – ${aHora(b)}</div><div class="ev-l2">${esc(e.espacio)}</div>`;
-    if (CAL.esAdmin && e.pagado === false && (e.cliente_data || e.total)) d.classList.add('impago');
-    d.title = `${e.titulo} · ${e.espacio} · ${aHora(a)}–${aHora(b)}${CAL.esAdmin && e.pagado === false && (e.cliente_data || e.total) ? ' · sin pagar' : ''}`;
+    if (CAL.esAdmin && (e.estado_pago === 'pendiente' || e.estado_pago === 'parcial')) d.classList.add(e.estado_pago === 'parcial' ? 'parcial' : 'impago');
+    d.title = `${e.titulo} · ${e.espacio} · ${aHora(a)}–${aHora(b)}${CAL.esAdmin && e.estado_pago === 'pendiente' ? ' · sin pagar' : CAL.esAdmin && e.estado_pago === 'parcial' ? ` · falta S/ ${e.saldo.toFixed(2)}` : ''}`;
     d.tabIndex = 0;
     d.onkeydown = k => { if (k.key === 'Enter') abrirPop(e, d); };
     const futuro = e.editable && !esPasado(e.fecha, e.inicio);
@@ -298,7 +333,7 @@
         col.removeEventListener('pointermove', mov); col.removeEventListener('pointerup', sube); col.removeEventListener('pointercancel', sube);
         let a = Math.min(ini, fin), b = Math.max(ini, fin);
         if (!movio) { a = ini; b = Math.min(ini + 60, H_FIN * 60); if (b - a < 30) a = b - 30; }
-        abrirDialogo({ fecha, inicio: aHora(a), fin: aHora(b) }, () => sel.remove());
+        abrirDialogo({ fecha, inicio: aHora(a), fin: aHora(b), espacio_id: col.dataset.espacio ? +col.dataset.espacio : undefined, nuevo: true }, () => sel.remove());
       };
       col.addEventListener('pointermove', mov); col.addEventListener('pointerup', sube); col.addEventListener('pointercancel', sube);
     });
@@ -336,16 +371,18 @@
         d.classList.remove('arrastrando');
         if (!activo) { abrirPop(e, d); return; }
         const fecha = col.dataset.fecha;
-        if (fecha === e.fecha && a === a0 && b === b0) { dibujarVista(); return; }
+        const espacioId = col.dataset.espacio ? +col.dataset.espacio : e.espacio_id;
+        if (fecha === e.fecha && a === a0 && b === b0 && espacioId === e.espacio_id) { dibujarVista(); return; }
+        if (col.classList.contains('bloqueada')) { toast('Esa oficina está alquilada por mes ese día.', true); dibujarVista(); return; }
         if (esPasado(fecha, aHora(a))) { toast('No puedes mover una reserva a una hora que ya pasó.', true); dibujarVista(); return; }
         const antes = { ...e };
-        Object.assign(e, { fecha, inicio: aHora(a), fin: aHora(b) });
+        Object.assign(e, { fecha, inicio: aHora(a), fin: aHora(b), espacio_id: espacioId });
         dibujarVista();
         try {
-          const j = await api(`/api/reservas/${e.id}`, { fecha, hora_inicio: aHora(a), hora_fin: aHora(b) });
+          const j = await api(`/api/reservas/${e.id}`, { fecha, hora_inicio: aHora(a), hora_fin: aHora(b), espacio_id: espacioId });
           Object.assign(e, j.reserva);
           toast(redim ? 'Duración actualizada' : 'Reserva movida', false, async () => {
-            try { const k = await api(`/api/reservas/${e.id}`, { fecha: antes.fecha, hora_inicio: antes.inicio, hora_fin: antes.fin }); Object.assign(e, k.reserva); dibujarVista(); }
+            try { const k = await api(`/api/reservas/${e.id}`, { fecha: antes.fecha, hora_inicio: antes.inicio, hora_fin: antes.fin, espacio_id: antes.espacio_id }); Object.assign(e, k.reserva); dibujarVista(); }
             catch (err) { toast(err.message, true); }
           });
         } catch (err) { Object.assign(e, antes); toast(err.message, true); }
@@ -411,17 +448,12 @@
       ${e.cliente ? fila('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>', (e.cliente_data ? `<a class="link-negro" href="/clientes/${e.cliente_data.id}">${esc(e.cliente)}</a>` : esc(e.cliente)) + (e.documento ? `<small class="sub">${esc(e.documento)}${e.cliente_data?.telefono ? ' · ' + esc(e.cliente_data.telefono) : ''}</small>` : '') + (e.propia ? ' <span class="pop-tag">Tú</span>' : '')) : fila('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 'Reservado por otro miembro')}
       ${fila('<path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6"/>', `${esc(e.tipo)}${esp ? ` · ${esp.capacidad} ${esp.capacidad === 1 ? 'persona' : 'personas'}` : ''}`)}
       ${e.total ? fila('<path d="M12 3v18M16 7H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H8"/>', `Total: <b>S/ ${e.total.toFixed(2)}</b> ${CAL.esAdmin ? (e.pagado ? `<span class="etq ok">Pagado${e.metodo ? ' · ' + esc(e.metodo) : ''}</span>` : '<span class="etq no">Sin pagar</span>') : ''}`) : ''}
-      ${CAL.esAdmin && !e.pagado && (e.total || e.cliente_data) ? `<div class="pop-cobrar"><input type="number" id="popMonto" min="0" step="0.01" value="${(e.total || 0).toFixed(2)}" aria-label="Monto"><select id="popMetodo">${CAL.metodos.map(m => `<option>${esc(m)}</option>`).join('')}</select><button class="btn chico" id="popCobrar">Cobrar</button></div>` : ''}
-      ${e.nota ? fila('<path d="M5 5h14M5 10h14M5 15h9"/>', esc(e.nota)) : ''}`;
+      ${CAL.esAdmin && (e.total || e.cliente_data) ? `<div class="pop-pago ${e.estado_pago}"><div><b>${({ pagado: 'Pagado', parcial: 'Pago parcial', pendiente: 'Sin pagar', sin_costo: 'Sin monto' })[e.estado_pago] || ''}</b>
+        <small>${e.estado_pago === 'parcial' ? `Pagó S/ ${e.pagado_total.toFixed(2)} · falta S/ ${e.saldo.toFixed(2)}` : e.estado_pago === 'pagado' ? `${e.pagos.length} ${e.pagos.length === 1 ? 'pago' : 'pagos'}${e.metodo ? ' · ' + esc(e.metodo) : ''}` : e.saldo ? `Falta S/ ${e.saldo.toFixed(2)}` : ''}</small></div>
+        <button class="btn chico ${e.saldo ? '' : 'sec'}" id="popPagos">${e.saldo ? 'Registrar pago' : 'Ver pagos'}</button></div>` : ''}`;
     pop.hidden = false;
-    const bc = $('#popCobrar');
-    if (bc) bc.onclick = async () => {
-      bc.disabled = true;
-      try {
-        const j = await api(`/api/reservas/${e.id}`, { monto: $('#popMonto').value, pagado: true, metodo: $('#popMetodo').value });
-        Object.assign(e, j.reserva); cerrarPop(); dibujarVista(); toast(`Cobro registrado · S/ ${(+j.reserva.total).toFixed(2)}`);
-      } catch (err) { toast(err.message, true); bc.disabled = false; }
-    };
+    const bp = $('#popPagos');
+    if (bp) bp.onclick = () => { cerrarPop(); abrirPagoReserva(e.id, r => { if (r) { Object.assign(e, r); dibujarVista(); toast(r.saldo ? `Pago registrado · falta S/ ${r.saldo.toFixed(2)}` : 'Reserva pagada por completo'); } }); };
     // posición junto al bloque
     const r = ancla.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
     let x = r.right + 10; if (x + w > innerWidth - 12) x = r.left - w - 10; if (x < 12) x = Math.max(12, (innerWidth - w) / 2);
@@ -460,12 +492,44 @@
   CAL.espacios.forEach(e => selEsp.appendChild(new Option(`${e.nombre} · ${e.capacidad} ${e.capacidad === 1 ? 'persona' : 'personas'}`, e.id)));
   const pickerEl = $('#rCliente');
   const picker = pickerEl ? new ClientePicker(pickerEl) : null;
-  const fMonto = $('#fMonto'), fPagado = $('#fPagado'), fMetodo = $('#fMetodo');
+  const fMonto = $('#fMonto'), fAcuenta = $('#fAcuenta'), fMetodo = $('#fMetodo');
   let montoManual = false;
   if (fMonto) {
     fMonto.addEventListener('input', () => { montoManual = true; });
-    const sync = () => { fMetodo.disabled = !fPagado.checked; };
-    fPagado.addEventListener('change', sync); sync();
+    $('#fTodo').onclick = () => { fAcuenta.value = fMonto.value || ''; fAcuenta.focus(); };
+    $('#fMitad').onclick = () => { const v = parseFloat(fMonto.value) || 0; fAcuenta.value = v ? (Math.round(v / 2 * 100) / 100).toFixed(2) : ''; fAcuenta.focus(); };
+    $('#fPagos').onclick = () => { if (editando) { const id = editando.id; alCerrar = null; dlg.close(); abrirPagoReserva(id, () => cargar()); } };
+  }
+  const soles = v => 'S/ ' + (+v || 0).toFixed(2);
+
+  // ---------- disponibilidad: los espacios ocupados se bloquean en la lista
+  const etiquetaBase = {};
+  [...selEsp.options].forEach(o => { etiquetaBase[o.value] = o.textContent; });
+  let pedidoDisp = 0, dispActual = {};
+  async function verDisponibilidad() {
+    const fecha = $('#fFecha').value, ini = $('#fIni').value, fin = $('#fFin').value;
+    if (!fecha || aMin(fin) <= aMin(ini)) return;
+    const n = ++pedidoDisp;
+    try {
+      const j = await api(`/api/disponibilidad?fecha=${fecha}&inicio=${ini}&fin=${fin}${editando ? '&excluir=' + editando.id : ''}`);
+      if (n !== pedidoDisp) return;
+      dispActual = j.espacios || {};
+    } catch { dispActual = {}; }
+    let libres = 0;
+    [...selEsp.options].forEach(o => {
+      const d = dispActual[o.value];
+      const ocupado = d && d.estado !== 'libre';
+      o.disabled = ocupado; if (!ocupado) libres++;
+      o.textContent = etiquetaBase[o.value] + (ocupado ? `  —  🔒 ${d.motivo}` : '');
+    });
+    mostrarDisp(libres);
+  }
+  function mostrarDisp(libres) {
+    const d = dispActual[selEsp.value], box = $('#fDisp'), btn = $('#fGuardar');
+    if (d && d.estado !== 'libre') {
+      box.innerHTML = `<b>${esc(espacioPorId(+selEsp.value)?.nombre || 'Este espacio')} no está disponible:</b> ${esc(d.motivo)}. ${libres ? 'Elige otro espacio u horario.' : 'No hay espacios libres en ese horario.'}`;
+      box.hidden = false; btn.disabled = true;
+    } else { box.hidden = true; btn.disabled = false; }
   }
   $('#fFecha').min = ymd(hoy());
 
@@ -482,13 +546,23 @@
     if (fMonto) {
       montoManual = editando && datos.monto != null;
       fMonto.value = montoManual ? datos.monto : '';
-      fPagado.checked = !!datos.pagado; fMetodo.value = datos.metodo || fMetodo.options[0].value; fMetodo.disabled = !fPagado.checked;
+      fAcuenta.value = ''; fMetodo.value = fMetodo.options[0].value;
+      $('#cobroNuevo').hidden = !!editando; $('#cobroEdit').hidden = !editando;
+      if (editando) {
+        const ep = datos.estado_pago;
+        $('#cobroEstado').innerHTML = ep === 'pagado' ? `<span class="etq ok">Pagado</span> ${soles(datos.pagado_total)}`
+          : ep === 'parcial' ? `<span class="etq am">Pago parcial</span> pagó ${soles(datos.pagado_total)} · falta <b>${soles(datos.saldo)}</b>`
+          : ep === 'sin_costo' ? '<span class="etq gris">Sin monto</span>' : `<span class="etq no">Sin pagar</span> falta <b>${soles(datos.saldo)}</b>`;
+      }
     }
     $('#fFecha').value = datos.fecha;
     $('#fIni').value = datos.inicio; $('#fFin').value = datos.fin;
     $('#fNota').value = datos.nota || '';
     $('#fError').hidden = true;
     actualizarPrecio();
+    dispActual = {}; [...selEsp.options].forEach(o => { o.disabled = false; o.textContent = etiquetaBase[o.value]; });
+    $('#fDisp').hidden = true; $('#fGuardar').disabled = false;
+    verDisponibilidad();
     dlg.showModal();
     setTimeout(() => (picker && !picker.cliente && !editando ? pickerEl.querySelector('.cp-input') : selEsp).focus(), 30);
   }
@@ -517,6 +591,8 @@
     if (fMonto && !montoManual) fMonto.value = total.toFixed(2);
   }
   [selEsp, $('#fIni'), $('#fFin')].forEach(x => x.addEventListener('change', actualizarPrecio));
+  [$('#fFecha'), $('#fIni'), $('#fFin')].forEach(x => x.addEventListener('change', verDisponibilidad));
+  selEsp.addEventListener('change', () => mostrarDisp([...selEsp.options].filter(o => !o.disabled).length));
   $('#fIni').addEventListener('change', () => {
     const a = aMin($('#fIni').value), b = aMin($('#fFin').value);
     if (b <= a) $('#fFin').value = aHora(Math.min(a + 60, H_FIN * 60));
@@ -541,7 +617,13 @@
         err.textContent = 'Para alquilar una oficina por día, busca al cliente por DNI o RUC (o regístralo).'; err.hidden = false; return;
       }
     }
-    if (fMonto) { datos.monto = fMonto.value; datos.pagado = fPagado.checked; datos.metodo = fPagado.checked ? fMetodo.value : null; }
+    if (fMonto) {
+      datos.monto = fMonto.value;
+      if (!editando && parseFloat(fAcuenta.value) > 0) {
+        if (parseFloat(fAcuenta.value) > (parseFloat(fMonto.value) || 0) + 0.005) { err.textContent = 'Lo que paga ahora no puede ser mayor que el total.'; err.hidden = false; return; }
+        datos.pago = { monto: fAcuenta.value, metodo: fMetodo.value };
+      }
+    }
     const btn = $('#fGuardar'); btn.disabled = true; btn.textContent = 'Guardando…';
     try {
       const j = editando ? await api(`/api/reservas/${editando.id}`, datos) : await api('/api/reservas', datos);
@@ -594,7 +676,7 @@
     if (dlg.open || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
     const k = ev.key.toLowerCase();
-    const acc = { t: () => $('#btnHoy').click(), d: () => cambiarVista('dia'), w: () => cambiarVista('semana'), m: () => cambiarVista('mes'),
+    const acc = { t: () => $('#btnHoy').click(), d: () => cambiarVista('dia'), e: () => cambiarVista('espacios'), w: () => cambiarVista('semana'), m: () => cambiarVista('mes'),
       j: () => mover(1), n: () => mover(1), arrowright: () => mover(1), k: () => mover(-1), p: () => mover(-1), arrowleft: () => mover(-1),
       c: crearRapido, escape: cerrarPop }[k];
     if (acc) { ev.preventDefault(); acc(); }

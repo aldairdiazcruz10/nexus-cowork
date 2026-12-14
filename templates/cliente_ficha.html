@@ -65,7 +65,12 @@
         <td>{{ r.hora_inicio.strftime('%H:%M') }} – {{ r.hora_fin.strftime('%H:%M') }}</td>
         <td>{{ r.espacio.nombre }}{% if r.nota %}<small class="sub">{{ r.nota }}</small>{% endif %}</td>
         <td>{{ r.total|soles if r.total else '—' }}</td>
-        <td>{% if r.estado != 'confirmada' %}<span class="etq no">Cancelada</span>{% elif r.pagado %}<span class="etq ok">Pagado</span>{% if r.metodo %}<small class="sub">{{ r.metodo }}</small>{% endif %}{% elif r.fecha < hoy %}<span class="etq no">Sin pagar</span>{% else %}<span class="etq gris">Pendiente</span>{% endif %}</td>
+        <td>{% if r.estado != 'confirmada' %}<span class="etq no">Cancelada</span>
+          {% else %}{% set ep = r.estado_pago %}
+            <button class="pago-btn {{ ep }}" onclick="abrirPagoReserva({{ r.id }})" title="Ver o registrar pagos">
+              <span class="etq {{ ESTADOS_PAGO[ep][1] }}">{{ ESTADOS_PAGO[ep][0] }}</span>
+              {% if ep == 'parcial' %}<small>Pagó {{ r.pagado_total|soles }} · falta {{ r.saldo|soles }}</small>{% elif ep == 'pendiente' %}<small>Cobrar {{ r.saldo|soles }}</small>{% endif %}
+            </button>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -74,6 +79,7 @@
 </section>
 
 {{ modal_cliente() }}
+{% include "_pago_reserva.html" %}
 {% include "_membresia_modal.html" %}
 {% endblock %}
 {% block scripts %}
