@@ -91,9 +91,11 @@
   $('vRecibido').addEventListener('input', () => vuelto());
   $('vMetodo').addEventListener('change', () => vuelto());
 
-  window.abrirVenta = (cb) => {
+  window.abrirVenta = (cb, precarga, nota) => {
     alTerminar = cb || null; carrito = new Map(); cat = 'Todos';
-    $('vBuscar').value = ''; $('vRecibido').value = ''; $('vNota').value = ''; $('vMetodo').value = 'Efectivo'; error('');
+    $('vBuscar').value = ''; $('vRecibido').value = ''; $('vNota').value = nota || ''; $('vMetodo').value = 'Efectivo'; error('');
+    (precarga || []).forEach(it => { const p = productos.find(x => x.id === it.producto_id); if (p) carrito.set(p.id, { p, cant: Math.min(it.cantidad, p.controla_stock ? p.stock : it.cantidad) }); });
+    [...carrito].forEach(([k, v]) => { if (!v.cant) carrito.delete(k); });
     pintarProductos(); pintarTicket(); $('dlgVenta').showModal(); setTimeout(() => $('vBuscar').focus(), 40);
   };
   $('vCobrar').onclick = async () => {

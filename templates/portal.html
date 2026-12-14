@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="csrf" content="{{ csrf_token() }}">
+  <meta name="theme-color" content="#FFC800">
+  <title>Mi reserva · Nexus Cowork</title>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&family=Ubuntu:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/web.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/portal.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='img/logo.png') }}">
+</head>
+<body class="portal-body">
+{% set a = ajustes() %}
+<header class="pt-top">
+  <img src="{{ url_for('static', filename='img/logo.png') }}" alt="Nexus Cowork">
+  <a href="{{ url_for('portal_salir') }}" class="pt-salir">Salir</a>
+</header>
+
+<main class="pt">
+  <section class="pt-hola">
+    <p class="pt-saludo">Hola, <b>{{ r.quien.split(' ')[0] }}</b> 👋</p>
+    <h1>{{ r.espacio.nombre }}</h1>
+    <p class="pt-cuando">{{ ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'][r.fecha.weekday()] }} {{ r.fecha.strftime('%d/%m') }} · {{ r.hora_inicio.strftime('%H:%M') }} – {{ r.hora_fin.strftime('%H:%M') }}</p>
+    <span class="pt-estado {{ estado[0] }}">{{ estado[1] }}</span>
+  </section>
+
+  {% if estado[0] == 'activo' %}
+  <section class="pt-wifi">
+    <div><small>Wi-Fi</small>
+      {% if a.wifi_red %}<b>{{ a.wifi_red }}</b>{% if a.wifi_clave %}<span>Clave: <code id="clave">{{ a.wifi_clave }}</code></span>{% endif %}
+      {% else %}<b>Pide la clave en recepción</b>{% endif %}
+    </div>
+    {% if a.wifi_clave %}<button class="pt-copiar" onclick="navigator.clipboard.writeText(document.getElementById('clave').textContent).then(()=>{this.textContent='✓ Copiada'})">Copiar clave</button>{% endif %}
+  </section>
+
+  <h2 class="pt-h2">¿Qué necesitas?</h2>
+  <div class="pt-acciones">
+    <button onclick="abrir('pedido')"><i>☕</i><b>Pedir bebida o snack</b><span>Te lo llevamos a tu sitio</span></button>
+    <button onclick="abrir('impresion')"><i>🖨️</i><b>Imprimir</b><span>Envía tu archivo</span></button>
+    <button onclick="abrir('incidencia')"><i>🛠️</i><b>Reportar un problema</b><span>Wi-Fi, aire, limpieza…</span></button>
+    <button onclick="abrir('otro')"><i>💬</i><b>Otra solicitud</b><span>Lo que necesites</span></button>
+  </div>
+
+  <h2 class="pt-h2">Mis solicitudes</h2>
+  <div class="pt-lista" id="lista"><p class="pt-vacio">Aún no has pedido nada.</p></div>
+
+  {% elif estado[0] == 'pronto' %}
+  <section class="pt-aviso"><i>⏳</i><h2>Tu acceso aún no está activo</h2><p>{{ estado[1] }}. Te esperamos en {{ a.direccion or 'Nexus Cowork' }}.</p></section>
+  {% else %}
+  <section class="pt-aviso"><i>🙌</i><h2>{{ '¡Gracias por venir!' if estado[0] == 'vencido' else 'Esta reserva fue cancelada' }}</h2>
+    <p>Este acceso ya no está activo. Si quieres volver, escríbenos y te separamos un espacio.</p>
+    <a class="btn-am" href="{{ wa_link(a.whatsapp, 'Hola Nexus 👋, quiero hacer una nueva reserva.') }}" target="_blank" rel="noopener">Reservar de nuevo por WhatsApp</a></section>
+  {% endif %}
+
+  <p class="pt-pie">¿Algo urgente? <a href="{{ wa_link(a.whatsapp, 'Hola Nexus, estoy en ' ~ r.espacio.nombre ~ ' y necesito ayuda.') }}" target="_blank" rel="noopener">Escríbenos por WhatsApp</a></p>
+</main>
+
+{% if estado[0] == 'activo' %}
+<!-- ================= hoja para pedir ================= -->
+<dialog id="hoja" class="pt-hoja">
+  <form id="fSol" novalidate>
+    <div class="pt-hoja-top"><h2 id="hTit"></h2><button type="button" class="pt-x" onclick="hoja.close()" aria-label="Cerrar">✕</button></div>
+
+    <div data-t="pedido">
+      {% if productos %}
+      <div class="pt-prods">
+        {% for p in productos %}
+        <div class="pt-prod" data-id="{{ p.id }}" data-precio="{{ p.precio|float }}" data-max="{{ p.stock if p.controla_stock else 20 }}">
+          <div><b>{{ p.nombre }}</b><span>S/ {{ '%.2f'|format(p.precio) }}</span></div>
+          <div class="pt-q"><button type="button" class="menos" aria-label="Quitar">−</button><output>0</output><button type="button" class="mas" aria-label="Agregar">+</button></div>
+        </div>
+        {% endfor %}
+      </div>
+      <p class="pt-total">Total: <b id="tot">S/ 0.00</b> <small>· se paga en recepción</small></p>
+      {% else %}<p class="pt-vacio">Por ahora no hay productos disponibles. Usa "Otra solicitud".</p>{% endif %}
+    </div>
+
+    <div data-t="impresion">
+      <label class="pt-file"><input type="file" id="archivo" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.txt">
+        <span id="fileTxt">📎 Elegir archivo (PDF, Word, imagen…)</span></label>
+      <div class="pt-fila">
+        <label>Copias<input type="number" id="copias" min="1" max="200" value="1"></label>
+        <div class="pt-seg"><label><input type="radio" name="color" value="0" checked><span>Blanco y negro</span></label><label><input type="radio" name="color" value="1"><span>Color</span></label></div>
+      </div>
+      {% if impresiones %}<p class="pt-precios">{% for p in impresiones %}{{ p.nombre }}: S/ {{ '%.2f'|format(p.precio) }}{{ ' · ' if not loop.last }}{% endfor %} por hoja</p>{% endif %}
+    </div>
+
+    <div data-t="incidencia">
+      <div class="pt-chips">{% for c in INCIDENCIAS %}<label><input type="radio" name="categoria" value="{{ c }}" {{ 'checked' if loop.first }}><span>{{ c }}</span></label>{% endfor %}</div>
+    </div>
+
+    <textarea id="detalle" rows="3" maxlength="1000"></textarea>
+    <p class="pt-err" id="err" hidden></p>
+    <button class="btn-am grande ancho" id="enviar">Enviar</button>
+  </form>
+</dialog>
+
+<script>
+const CSRF = document.querySelector('meta[name=csrf]').content;
+const TITULOS = { pedido: 'Pedir bebida o snack', impresion: 'Imprimir', incidencia: 'Reportar un problema', otro: 'Otra solicitud' };
+const PH = { pedido: 'Nota (opcional): sin azúcar, con hielo…', impresion: '¿Algo más? Páginas, engrapado, tamaño…', incidencia: 'Cuéntanos qué pasa', otro: '¿En qué te ayudamos?' };
+let tipo = 'pedido';
+const soles = v => 'S/ ' + v.toFixed(2);
+function abrir(t) {
+  tipo = t; hTit.textContent = TITULOS[t];
+  document.querySelectorAll('[data-t]').forEach(x => x.hidden = x.dataset.t !== t);
+  detalle.placeholder = PH[t]; detalle.value = ''; err.hidden = true; enviar.disabled = false; enviar.textContent = 'Enviar';
+  document.querySelectorAll('.pt-prod output').forEach(o => o.value = 0); total();
+  archivo.value = ''; fileTxt.textContent = '📎 Elegir archivo (PDF, Word, imagen…)'; copias.value = 1;
+  hoja.showModal();
+}
+function total() {
+  let t = 0; document.querySelectorAll('.pt-prod').forEach(p => { t += +p.dataset.precio * +p.querySelector('output').value; p.classList.toggle('sel', +p.querySelector('output').value > 0); });
+  const el = document.getElementById('tot'); if (el) el.textContent = soles(t);
+}
+document.querySelectorAll('.pt-prod').forEach(p => {
+  const o = p.querySelector('output');
+  p.querySelector('.mas').onclick = () => { o.value = Math.min(+p.dataset.max, +o.value + 1); total(); };
+  p.querySelector('.menos').onclick = () => { o.value = Math.max(0, +o.value - 1); total(); };
+});
+archivo.onchange = () => { const f = archivo.files[0]; fileTxt.textContent = f ? `📄 ${f.name} (${(f.size / 1048576).toFixed(1)} MB)` : '📎 Elegir archivo'; };
+fSol.addEventListener('submit', async e => {
+  e.preventDefault(); err.hidden = true;
+  let body, headers = { 'X-CSRF': CSRF };
+  if (tipo === 'impresion') {
+    if (archivo.files[0] && archivo.files[0].size > 15 * 1048576) { err.textContent = 'El archivo pesa más de 15 MB.'; err.hidden = false; return; }
+    body = new FormData(); body.append('tipo', tipo); body.append('detalle', detalle.value); body.append('copias', copias.value);
+    body.append('color', document.querySelector('input[name=color]:checked').value);
+    if (archivo.files[0]) body.append('archivo', archivo.files[0]);
+  } else {
+    const d = { tipo, detalle: detalle.value };
+    if (tipo === 'pedido') d.items = [...document.querySelectorAll('.pt-prod')].filter(p => +p.querySelector('output').value > 0).map(p => ({ producto_id: +p.dataset.id, cantidad: +p.querySelector('output').value }));
+    if (tipo === 'incidencia') d.categoria = document.querySelector('input[name=categoria]:checked')?.value;
+    body = JSON.stringify(d); headers['Content-Type'] = 'application/json';
+  }
+  enviar.disabled = true; enviar.textContent = 'Enviando…';
+  try {
+    const r = await fetch('/api/portal/solicitudes', { method: 'POST', headers, body });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { location.href = '/portal'; return; }
+    if (!r.ok) throw new Error(j.error || 'No se pudo enviar.');
+    hoja.close(); cargar(); aviso('✓ Recibimos tu solicitud. Ya vamos.');
+  } catch (x) { err.textContent = x.message; err.hidden = false; enviar.disabled = false; enviar.textContent = 'Enviar'; }
+});
+function aviso(t) { const a = document.createElement('div'); a.className = 'pt-toast'; a.textContent = t; document.body.appendChild(a); setTimeout(() => a.remove(), 3500); }
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let previo = {};
+async function cargar() {
+  try {
+    const r = await fetch('/api/portal/solicitudes'); if (r.status === 401) { location.href = '/portal'; return; }
+    const j = await r.json();
+    if (j.estado !== 'activo') { location.reload(); return; }
+    lista.innerHTML = j.solicitudes.length ? '' : '<p class="pt-vacio">Aún no has pedido nada.</p>';
+    j.solicitudes.forEach(s => {
+      if (previo[s.id] && previo[s.id] !== s.estado && s.estado === 'en_proceso') aviso(`🚶 ¡Tu ${s.tipo_txt.toLowerCase()} va en camino!`);
+      previo[s.id] = s.estado;
+      const det = s.items.length ? s.items.map(i => `${i.cantidad}× ${esc(i.nombre)}`).join(', ') : s.archivo ? `📄 ${esc(s.archivo)} · ${s.copias} ${s.copias === 1 ? 'copia' : 'copias'}${s.color ? ' a color' : ''}` : esc(s.detalle || '');
+      const div = document.createElement('div'); div.className = 'pt-sol ' + s.estado;
+      div.innerHTML = `<div><b>${esc(s.tipo_txt)}</b><span>${det}</span><small>${s.hora}</small></div><em>${esc(s.estado_txt)}</em>`;
+      if (s.estado === 'nueva') { const b = document.createElement('button'); b.textContent = 'Cancelar'; b.onclick = async () => { await fetch(`/api/portal/solicitudes/${s.id}/cancelar`, { method: 'POST', headers: { 'X-CSRF': CSRF } }); cargar(); }; div.appendChild(b); }
+      lista.appendChild(div);
+    });
+  } catch {}
+}
+cargar(); setInterval(cargar, 15000);
+</script>
+{% endif %}
+</body>
+</html>

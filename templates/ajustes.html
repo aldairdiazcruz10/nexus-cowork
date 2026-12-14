@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titulo %}Ajustes{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div><h1>Ajustes</h1><p>Datos del negocio que se usan en la página web, el portal del cliente y las reservas.</p></div>
+  <a class="btn sec" href="{{ url_for('web') }}" target="_blank">Ver página web ↗</a>
+</div>
+<form method="post" class="ajustes">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <section class="bloque">
+    <h2>Contacto y página web</h2>
+    <div class="form-grid">
+      <div class="f"><label>WhatsApp (recibe los contactos)</label><input name="whatsapp" value="{{ a.whatsapp }}" placeholder="51982170133" inputmode="tel"></div>
+      <div class="f"><label>Correo</label><input name="email" value="{{ a.email }}" type="email"></div>
+      <div class="f ancho"><label>Dirección</label><input name="direccion" value="{{ a.direccion }}"></div>
+      <div class="f ancho"><label>Enlace de Google Maps</label><input name="maps" value="{{ a.maps }}"></div>
+      <div class="f"><label>Instagram</label><input name="instagram" value="{{ a.instagram }}" placeholder="@nexuscowork"></div>
+      <div class="f"><label>Facebook</label><input name="facebook" value="{{ a.facebook }}" placeholder="https://facebook.com/…"></div>
+    </div>
+  </section>
+  <section class="bloque">
+    <h2>Horario de atención</h2>
+    <div class="form-grid">
+      <div class="f ancho"><label>Texto para la web</label><input name="horario_txt" value="{{ a.horario_txt }}"></div>
+      <div class="f"><label>Apertura (reservas desde)</label><input name="hora_apertura" value="{{ a.hora_apertura }}" placeholder="08:00"></div>
+      <div class="f"><label>Cierre (reservas hasta)</label><input name="hora_cierre" value="{{ a.hora_cierre }}" placeholder="20:00"></div>
+      <div class="f"><label>¿Abre los domingos?</label><select name="domingo_abierto"><option value="no" {{ 'selected' if a.domingo_abierto != 'si' }}>No, cerrado</option><option value="si" {{ 'selected' if a.domingo_abierto == 'si' }}>Sí</option></select></div>
+    </div>
+    <p class="ayuda">El calendario solo deja reservar dentro de este horario.</p>
+  </section>
+  <section class="bloque">
+    <h2>Wi-Fi para clientes</h2>
+    <div class="form-grid">
+      <div class="f"><label>Nombre de la red</label><input name="wifi_red" value="{{ a.wifi_red }}" placeholder="Nexus Cowork"></div>
+      <div class="f"><label>Clave</label><input name="wifi_clave" value="{{ a.wifi_clave }}"></div>
+    </div>
+    <p class="ayuda">Solo la ven los clientes con una reserva activa en su portal. Si lo dejas vacío, el portal dirá "Pide la clave en recepción".</p>
+  </section>
+  <button class="btn">Guardar ajustes</button>
+</form>
+{% endblock %}

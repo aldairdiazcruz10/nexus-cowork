@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf" content="{{ csrf_token() }}">
+  <title>Nexus Cowork · Espacios que conectan · Chiclayo</title>
+  <meta name="description" content="Coworking en Chiclayo: oficinas privadas, escritorios flexibles, sala de reuniones y auditorio. {{ a.direccion }}.">
+  <meta property="og:title" content="Nexus Cowork · Espacios que conectan">
+  <meta property="og:description" content="Oficinas privadas, escritorios y salas en Chiclayo. Reserva por día, hora o mes.">
+  <meta property="og:image" content="{{ url_for('static', filename='img/web/lounge-3.jpg', _external=True) }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&family=Ubuntu:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/web.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='img/logo.png') }}">
+</head>
+<body>
+{% set wa = wa_link(a.whatsapp, 'Hola Nexus Cowork 👋, quisiera información sobre sus espacios.') %}
+
+<header class="nav" id="nav">
+  <div class="wrap nav-in">
+    <a href="#inicio" class="nav-logo"><img src="{{ url_for('static', filename='img/logo.png') }}" alt="Nexus Cowork"></a>
+    <nav class="nav-links" id="navLinks">
+      <a href="#espacios">Espacios</a>
+      <a href="#beneficios">Beneficios</a>
+      <a href="#como">Cómo funciona</a>
+      <a href="#contacto">Contacto</a>
+    </nav>
+    <div class="nav-acc">
+      <a class="btn-borde" href="{{ url_for('portal_login') }}">Mi reserva</a>
+      <a class="btn-am" href="#contacto">Reservar</a>
+      <button class="nav-menu" aria-label="Abrir menú" onclick="document.getElementById('nav').classList.toggle('abierto')"><span></span><span></span></button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- ================= PORTADA ================= -->
+  <section class="hero" id="inicio">
+    <div class="wrap hero-in">
+      <div class="hero-txt">
+        <p class="eyebrow">ESPACIOS QUE <span>CONECTAN</span> · CHICLAYO</p>
+        <h1>Trabaja. Conecta.<br><mark>Crece.</mark></h1>
+        <p class="lead">Oficinas privadas, escritorios flexibles, sala de reuniones y auditorio en el centro de Chiclayo. Por hora, por día o por mes, con internet, café y todo listo para que solo llegues a trabajar.</p>
+        <div class="hero-cta">
+          <a class="btn-am grande" href="#contacto">Solicitar información</a>
+          <a class="btn-link" href="#espacios">Ver espacios →</a>
+        </div>
+        <ul class="hero-datos">
+          <li><b>{{ oferta|selectattr('tipo', 'equalto', 'Oficina privada')|map(attribute='cantidad')|first or '10+' }}</b><span>oficinas privadas</span></li>
+          <li><b>{{ a.horario_txt.split('·')[-1].strip() if '·' in a.horario_txt else '8–20' }}</b><span>{{ a.horario_txt.split('·')[0].strip() if '·' in a.horario_txt else 'de lunes a sábado' }}</span></li>
+          <li><b>Wi-Fi</b><span>de alta velocidad</span></li>
+        </ul>
+      </div>
+      <div class="hero-media">
+        <div class="video-marco">
+          <video autoplay muted loop playsinline preload="metadata" poster="{{ url_for('static', filename='img/web/poster.jpg') }}" aria-label="Recorrido por el lounge de Nexus Cowork">
+            <source src="{{ url_for('static', filename='video/nexus-lounge.mp4') }}" type="video/mp4">
+          </video>
+        </div>
+        <div class="flota f1"><i>☕</i><div><b>Café y bebidas</b><span>pídelos desde tu celular</span></div></div>
+        <div class="flota f2"><i>📶</i><div><b>Internet incluido</b><span>en todos los espacios</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ESPACIOS ================= -->
+  <section class="sec" id="espacios">
+    <div class="wrap">
+      <div class="sec-cab">
+        <p class="eyebrow">NUESTROS ESPACIOS</p>
+        <h2>Elige cómo quieres trabajar</h2>
+        <p>Desde un escritorio por unas horas hasta una oficina privada para tu equipo.</p>
+      </div>
+      <div class="cards">
+        {% for o in oferta %}
+        <article class="card" data-i="{{ loop.index0 }}">
+          <div class="card-img" data-fotos='{{ o.fotos|tojson }}'>
+            {% if o.fotos %}<img src="{{ o.fotos[0] }}" alt="{{ o.tipo }} en Nexus Cowork" loading="lazy">
+              {% if o.fotos|length > 1 %}<span class="contador">1/{{ o.fotos|length }}</span>
+              <button class="flecha izq" aria-label="Foto anterior">‹</button><button class="flecha der" aria-label="Foto siguiente">›</button>{% endif %}
+            {% else %}<div class="sin-foto" style="--c:{{ o.color }}"><span>{{ {'Oficina privada': '🏢', 'Sala de reuniones': '🤝', 'Auditorio': '🎤', 'Escritorio fijo': '🖥️', 'Escritorio flex': '💻', 'Espacio flex': '🛋️', 'Zona flex taller': '🧩', 'Oficina virtual': '📬', 'Convenio': '🤝'}.get(o.tipo, '✨') }}</span><small>Fotos próximamente</small></div>{% endif %}
+          </div>
+          <div class="card-txt">
+            <h3>{{ o.tipo }}{% if o.cantidad > 1 %} <small>· {{ o.cantidad }} disponibles</small>{% endif %}</h3>
+            {% if o.descripcion %}<p>{{ o.descripcion }}</p>{% endif %}
+            <div class="tags">{% for m in o.modalidades %}<span>{{ m }}</span>{% endfor %}<span>hasta {{ o.capacidad }} {{ 'persona' if o.capacidad == 1 else 'personas' }}</span></div>
+            <div class="card-pie">
+              {% if o.desde %}<span class="desde">Desde <b>S/ {{ '%.0f'|format(o.desde[0]) if o.desde[0] == o.desde[0]|int else '%.2f'|format(o.desde[0]) }}</b> / {{ o.desde[1] }}</span>{% else %}<span class="desde">Consulta precios</span>{% endif %}
+              <a class="btn-mini" href="#contacto" onclick="elegirServicio('{{ o.tipo }}')">Consultar</a>
+            </div>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= GALERÍA ================= -->
+  <section class="galeria" aria-label="Fotos de Nexus Cowork">
+    <div class="gal-track">
+      {% for f in lounge + lounge %}<img src="{{ f }}" alt="Lounge de Nexus Cowork" loading="lazy">{% endfor %}
+    </div>
+  </section>
+
+  <!-- ================= BENEFICIOS ================= -->
+  <section class="sec" id="beneficios">
+    <div class="wrap">
+      <div class="sec-cab">
+        <p class="eyebrow">TODO INCLUIDO</p>
+        <h2>Llega y empieza a trabajar</h2>
+      </div>
+      <div class="benef">
+        {% for ico, t, d in [
+          ('📶', 'Internet de alta velocidad', 'Wi-Fi estable en todo el cowork, incluido en tu reserva.'),
+          ('☕', 'Café y bebidas', 'Pide bebidas y snacks desde tu celular sin moverte de tu sitio.'),
+          ('🖨️', 'Impresiones y copias', 'Envía tu archivo desde el portal y te lo llevamos impreso.'),
+          ('🤝', 'Sala de reuniones', 'Equipada para 10 personas, ideal para clientes y presentaciones.'),
+          ('🎤', 'Auditorio', 'Para talleres, charlas y capacitaciones.'),
+          ('📬', 'Domicilio fiscal', 'Oficina virtual con dirección comercial y recepción de correspondencia.'),
+          ('🛋️', 'Lounge y zonas comunes', 'Espacios cómodos para descansar o hacer networking.'),
+          ('🧑‍💼', 'Recepción y soporte', 'Un equipo atento a lo que necesites durante tu estadía.'),
+        ] %}
+        <div class="b"><i>{{ ico }}</i><h3>{{ t }}</h3><p>{{ d }}</p></div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= CÓMO FUNCIONA ================= -->
+  <section class="sec oscuro" id="como">
+    <div class="wrap">
+      <div class="sec-cab">
+        <p class="eyebrow">CÓMO FUNCIONA</p>
+        <h2>Reservar es así de simple</h2>
+      </div>
+      <ol class="pasos">
+        <li><b>1</b><h3>Escríbenos</h3><p>Cuéntanos qué espacio necesitas, para cuántas personas y cuándo. Te respondemos por WhatsApp.</p></li>
+        <li><b>2</b><h3>Confirmamos tu reserva</h3><p>Separamos tu espacio y te enviamos tu acceso personal a la plataforma de Nexus.</p></li>
+        <li><b>3</b><h3>Trabaja tranquilo</h3><p>Durante tu reserva, desde tu celular ves el Wi-Fi y nos pides bebidas, impresiones o ayuda.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ================= CONTACTO ================= -->
+  <section class="sec" id="contacto">
+    <div class="wrap contacto">
+      <div class="contacto-info">
+        <p class="eyebrow">CONTÁCTANOS</p>
+        <h2>¿Listo para trabajar en Nexus?</h2>
+        <p>Déjanos tus datos y te escribimos por WhatsApp con disponibilidad y precios.</p>
+        <ul class="datos">
+          {% if a.direccion %}<li><i>📍</i><div><b>Dirección</b><a href="{{ a.maps or '#' }}" target="_blank" rel="noopener">{{ a.direccion }}</a></div></li>{% endif %}
+          {% if a.horario_txt %}<li><i>🕗</i><div><b>Horario</b><span>{{ a.horario_txt }}</span></div></li>{% endif %}
+          <li><i>💬</i><div><b>WhatsApp</b><a href="{{ wa }}" target="_blank" rel="noopener">+{{ a.whatsapp[:2] }} {{ a.whatsapp[2:5] }} {{ a.whatsapp[5:8] }} {{ a.whatsapp[8:] }}</a></div></li>
+          {% if a.email %}<li><i>✉️</i><div><b>Correo</b><a href="mailto:{{ a.email }}">{{ a.email }}</a></div></li>{% endif %}
+        </ul>
+        {% if a.direccion %}
+        <div class="mapa"><iframe title="Mapa de Nexus Cowork" loading="lazy" referrerpolicy="no-referrer-when-downgrade"
+          src="https://www.google.com/maps?q={{ a.direccion|urlencode }}&output=embed"></iframe></div>
+        {% endif %}
+      </div>
+      <form class="form" id="fContacto" novalidate>
+        <div class="campo-2">
+          <label>Nombre<input name="nombre" required maxlength="120" autocomplete="name" placeholder="Tu nombre"></label>
+          <label>Teléfono / WhatsApp<input name="telefono" required maxlength="40" inputmode="tel" autocomplete="tel" placeholder="9xx xxx xxx"></label>
+        </div>
+        <label>Empresa <small>(opcional)</small><input name="empresa" maxlength="160" autocomplete="organization"></label>
+        <div class="campo-2">
+          <label>¿Qué te interesa?
+            <select name="servicio" id="cServicio">
+              <option value="">Elige una opción</option>
+              {% for o in oferta %}<option>{{ o.tipo }}</option>{% endfor %}
+              <option>Otro / no estoy seguro</option>
+            </select></label>
+          <label>¿Para cuándo?<input name="fecha" maxlength="40" placeholder="Ej.: este viernes, enero"></label>
+        </div>
+        <label>Mensaje <small>(opcional)</small><textarea name="mensaje" rows="3" maxlength="1000" placeholder="Cuántas personas, horario, lo que necesites…"></textarea></label>
+        <input name="web" class="trampa" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <p class="form-err" id="cErr" hidden></p>
+        <button class="btn-am grande ancho" id="cBtn"><span class="wa-ico">💬</span> Enviar por WhatsApp</button>
+        <p class="form-nota">Se abrirá WhatsApp con tu mensaje listo para enviar a Nexus Cowork.</p>
+      </form>
+    </div>
+  </section>
+</main>
+
+<footer class="pie">
+  <div class="wrap pie-in">
+    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="Nexus Cowork" class="pie-logo">
+    <p>Espacios que conectan ideas{% if a.direccion %} · {{ a.direccion }}{% endif %}</p>
+    <div class="pie-links">
+      {% if a.instagram %}<a href="{{ a.instagram if a.instagram.startswith('http') else 'https://instagram.com/' ~ a.instagram.lstrip('@') }}" target="_blank" rel="noopener">Instagram</a>{% endif %}
+      {% if a.facebook %}<a href="{{ a.facebook }}" target="_blank" rel="noopener">Facebook</a>{% endif %}
+      <a href="{{ url_for('portal_login') }}">Mi reserva</a>
+      <a href="{{ url_for('login') }}">Acceso del equipo</a>
+    </div>
+  </div>
+</footer>
+
+<a class="wa-flota" href="{{ wa }}" target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp">
+  <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M16 3C8.8 3 3 8.7 3 15.8c0 2.5.7 4.9 2 7L3 29l6.4-2c2 1.1 4.3 1.7 6.6 1.7 7.2 0 13-5.7 13-12.8S23.2 3 16 3zm0 23.4c-2.1 0-4.1-.6-5.8-1.6l-.4-.2-3.8 1.2 1.2-3.7-.3-.4c-1.2-1.8-1.8-3.8-1.8-5.9C5.1 10 10 5.2 16 5.2S26.9 10 26.9 15.8 22 26.4 16 26.4zm6-7.9c-.3-.2-1.9-.9-2.2-1s-.5-.2-.7.2-.8 1-1 1.2-.4.2-.7.1c-.3-.2-1.4-.5-2.6-1.6-1-.9-1.6-1.9-1.8-2.2s0-.5.1-.6l.5-.6c.2-.2.2-.4.3-.6.1-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.2 1.1-1.2 2.7s1.2 3.2 1.4 3.4c.2.2 2.4 3.6 5.8 5 .8.3 1.4.5 1.9.7.8.3 1.5.2 2.1.1.6-.1 1.9-.8 2.2-1.5.3-.8.3-1.4.2-1.5-.1-.2-.3-.3-.6-.4z"/></svg>
+</a>
+
+<script>
+// carrusel de fotos en cada tarjeta
+document.querySelectorAll('.card-img[data-fotos]').forEach(box => {
+  const fotos = JSON.parse(box.dataset.fotos || '[]'); if (fotos.length < 2) return;
+  let i = 0; const img = box.querySelector('img'), cont = box.querySelector('.contador');
+  const ir = n => { i = (i + n + fotos.length) % fotos.length; img.src = fotos[i]; cont.textContent = `${i + 1}/${fotos.length}`; };
+  box.querySelector('.izq').onclick = e => { e.preventDefault(); ir(-1); };
+  box.querySelector('.der').onclick = e => { e.preventDefault(); ir(1); };
+  let x0 = null;
+  box.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  box.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) ir(dx < 0 ? 1 : -1); x0 = null; });
+});
+function elegirServicio(t) { const s = document.getElementById('cServicio'); if ([...s.options].some(o => o.value === t || o.text === t)) s.value = t; }
+// menú: cerrar al tocar un enlace y sombra al bajar
+document.querySelectorAll('#navLinks a').forEach(a => a.addEventListener('click', () => document.getElementById('nav').classList.remove('abierto')));
+addEventListener('scroll', () => document.getElementById('nav').classList.toggle('sombra', scrollY > 10), { passive: true });
+// contacto → WhatsApp
+document.getElementById('fContacto').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, err = document.getElementById('cErr'), btn = document.getElementById('cBtn');
+  const datos = Object.fromEntries(new FormData(f));
+  if (!datos.nombre.trim() || datos.telefono.replace(/\D/g, '').length < 6) { err.textContent = 'Escribe tu nombre y un teléfono para poder responderte.'; err.hidden = false; return; }
+  err.hidden = true; btn.disabled = true;
+  const ventana = window.open('', '_blank');   // se abre ya, para que el navegador no la bloquee
+  try {
+    const r = await fetch('/api/contacto', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': document.querySelector('meta[name=csrf]').content }, body: JSON.stringify(datos) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'No se pudo enviar.');
+    if (ventana) ventana.location = j.url; else location.href = j.url;
+    f.reset(); btn.innerHTML = '✓ ¡Listo! Envía el mensaje en WhatsApp';
+  } catch (x) { if (ventana) ventana.close(); err.textContent = x.message; err.hidden = false; }
+  finally { setTimeout(() => { btn.disabled = false; btn.innerHTML = '<span class="wa-ico">💬</span> Enviar por WhatsApp'; }, 4000); }
+});
+</script>
+</body>
+</html>

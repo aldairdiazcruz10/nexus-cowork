@@ -66,7 +66,7 @@
       {% for e in alq.espacios %}<tr><td><b>{{ e.nombre }}</b><small class="sub">{{ e.tipo }}</small></td><td class="der">{{ e.n }}</td><td class="der">{{ e.horas|round(1) }}</td>
         <td><div class="uso"><div class="barra fina"><i style="width:{{ [e.uso, 100]|min }}%"></i></div><small>{{ e.uso }}%</small></div></td><td class="der"><b>{{ e.vendido|soles }}</b></td></tr>{% endfor %}
       </tbody></table>
-      <p class="ayuda">Uso = horas alquiladas sobre las horas de atención del período (07:00–22:00).</p>
+      <p class="ayuda">Uso = horas alquiladas sobre las horas de atención del período.</p>
     </div>
     <div>
       <h3 class="sub-h">Mejores clientes</h3>

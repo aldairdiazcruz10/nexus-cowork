@@ -14,9 +14,11 @@
 </div>
 
 {% set estados = estado_ahora(espacios) %}
+{% set fotos = fotos_de(espacios|map(attribute='id')|list) %}
 <div class="espacios-grid">
 {% for e in espacios %}
   <article class="espacio {{ '' if e.activo else 'inactivo' }}" data-modo="{{ 'reservable' if e.reservable else 'mes' }}">
+    {% if fotos.get(e.id) %}<div class="esp-foto"><img src="{{ fotos[e.id][0] }}" alt="{{ e.nombre }}" loading="lazy">{% if fotos[e.id]|length > 1 %}<span>{{ fotos[e.id]|length }} fotos</span>{% endif %}</div>{% endif %}
     <div class="esp-top">
       {{ icono(e.tipo) }}
       <div class="esp-tit">
@@ -26,7 +28,7 @@
       </div>
       <div class="acciones esp-admin">
       {% if yo.es_admin %}
-          <button class="btn-ico" title="Editar" aria-label="Editar {{ e.nombre }}" onclick='abrirEspacio({{ {"id":e.id,"nombre":e.nombre,"tipo":e.tipo,"capacidad":e.capacidad,"precio_hora":e.precio_hora|float,"precio_dia":(e.precio_dia|float if e.precio_dia is not none else ""),"modalidad":e.modalidad,"descripcion":e.descripcion or ""}|tojson }})'>
+          <button class="btn-ico" title="Editar" aria-label="Editar {{ e.nombre }}" onclick='abrirEspacio({{ {"id":e.id,"nombre":e.nombre,"tipo":e.tipo,"capacidad":e.capacidad,"precio_hora":e.precio_hora|float,"precio_dia":(e.precio_dia|float if e.precio_dia is not none else ""),"modalidad":e.modalidad,"descripcion":e.descripcion or "","fotos":fotos.get(e.id, [])}|tojson }})'>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
           <form method="post" action="{{ url_for('espacio_estado', eid=e.id) }}">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -76,6 +78,12 @@
       <div class="f ancho"><label>Descripción</label><input name="descripcion" id="e_desc" maxlength="255"></div>
     </div>
     <p class="ayuda">Los espacios por hora o por día se pueden reservar en el calendario. Los mensuales se muestran como planes.</p>
+    <div class="fotos-box" id="e_fotos_box" hidden>
+      <label class="fotos-lbl">Fotos (se muestran en la página web)</label>
+      <div class="fotos" id="e_fotos"></div>
+      <label class="btn sec chico subir"><input type="file" id="e_subir" accept="image/*" multiple hidden>+ Subir fotos</label>
+      <span class="muted" id="e_fotos_msg"></span>
+    </div>
     <div class="pie"><button type="button" class="btn sec" onclick="this.closest('dialog').close()">Cancelar</button><button class="btn">Guardar</button></div>
   </form>
 </dialog>
@@ -91,12 +99,42 @@ document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () =
 }));
 function verPd(){ e_pd_box.hidden = e_tipo.value !== 'Oficina privada'; }
 document.addEventListener('DOMContentLoaded', () => { if (window.e_tipo) e_tipo.addEventListener('change', verPd); });
+let fotoEsp = null, fotosCambiaron = false;
+function pintarFotos(urls) {
+  e_fotos.innerHTML = urls.length ? '' : '<span class="muted">Sin fotos todavía.</span>';
+  urls.forEach(u => {
+    const id = u.match(/foto\/(\d+)/)[1], d = document.createElement('div'); d.className = 'foto';
+    d.innerHTML = `<img src="${u}" alt=""><button type="button" title="Quitar foto" aria-label="Quitar foto">✕</button>`;
+    d.querySelector('button').onclick = async () => {
+      if (!confirm('¿Quitar esta foto?')) return;
+      const j = await postJSON(`/api/fotos/${id}/eliminar`, {}); fotosCambiaron = true; pintarFotos(j.fotos);
+    };
+    e_fotos.appendChild(d);
+  });
+}
+document.addEventListener('DOMContentLoaded', () => {
+  if (!window.e_subir) return;
+  e_subir.addEventListener('change', async () => {
+    if (!e_subir.files.length || !fotoEsp) return;
+    const fd = new FormData(); [...e_subir.files].forEach(f => fd.append('fotos', f));
+    e_fotos_msg.textContent = 'Subiendo…';
+    try {
+      const r = await fetch(`/api/espacios/${fotoEsp}/fotos`, { method: 'POST', headers: { 'X-CSRF': document.querySelector('meta[name=csrf]').content }, body: fd });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error || 'No se pudo subir.');
+      fotosCambiaron = true; pintarFotos(j.fotos); e_fotos_msg.textContent = '';
+    } catch (x) { e_fotos_msg.textContent = x.message; }
+    e_subir.value = '';
+  });
+  dlgEspacio.addEventListener('close', () => { if (fotosCambiaron) location.reload(); });
+});
 function abrirEspacio(e){
   e = e || {id:'',nombre:'',tipo:'Sala de reuniones',capacidad:1,precio_hora:0,modalidad:'hora',descripcion:''};
   document.getElementById('e_titulo').textContent = e.id ? 'Editar espacio' : 'Nuevo espacio';
   e_id.value=e.id; e_nombre.value=e.nombre; e_tipo.value=e.tipo; e_capacidad.value=e.capacidad;
   e_precio.value=e.precio_hora; e_modalidad.value=e.modalidad; e_desc.value=e.descripcion; e_pd.value=e.precio_dia ?? '';
   verPd();
+  fotoEsp = e.id || null; fotosCambiaron = false; e_fotos_msg.textContent = '';
+  e_fotos_box.hidden = !e.id; if (e.id) pintarFotos(e.fotos || []);
   document.getElementById('dlgEspacio').showModal();
 }
 </script>

@@ -3,7 +3,8 @@
   'use strict';
 
   // ------------------------------------------------------------ constantes
-  const H_INI = 7, H_FIN = 22;          // horario de atención
+  const H_INI = CAL.hIni ?? 8, H_FIN = CAL.hFin ?? 20;   // horario de atención (Ajustes)
+  const cerrado = d => d.getDay() === 0 && !CAL.domingo;
   const PX_H = 48;                       // alto de una hora
   const PASO = 15;                       // minutos de ajuste
   const DOW = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
@@ -195,8 +196,8 @@
         cab.appendChild(h);
         return;
       }
-      const h = el('div', 'cg-dh' + (mismoDia(d, t) ? ' hoy' : '') + (d < t ? ' pasado' : ''));
-      h.innerHTML = `<span class="dow">${DOW[d.getDay()]}</span><button class="dnum" title="Ver el día">${d.getDate()}</button>`;
+      const h = el('div', 'cg-dh' + (mismoDia(d, t) ? ' hoy' : '') + (d < t ? ' pasado' : '') + (cerrado(d) ? ' cerr' : ''));
+      h.innerHTML = `<span class="dow">${DOW[d.getDay()]}${cerrado(d) ? ' · cerrado' : ''}</span><button class="dnum" title="Ver el día">${d.getDate()}</button>`;
       h.querySelector('.dnum').onclick = () => cambiarVista('dia', d);
       cab.appendChild(h);
     });
@@ -221,6 +222,7 @@
         const p = Math.min(Math.max(ahoraMin() - H_INI * 60, 0), (H_FIN - H_INI) * 60);
         if (p > 0) { const z = el('div', 'cg-pasado'); z.style.height = p / 60 * PX_H + 'px'; col.appendChild(z); }
       }
+      if (cerrado(d)) col.classList.add('cerrado');
       const b = e && bloqueoDe(e.id, clave);
       if (b) {
         col.classList.add('bloqueada');
@@ -230,7 +232,7 @@
       }
       colocarEventos(col, evs.filter(x => x.fecha === clave && (!e || x.espacio_id === e.id)));
       if (mismoDia(d, t)) col.appendChild(lineaAhora());
-      if (!b) habilitarSeleccion(col);
+      if (!b && !cerrado(d)) habilitarSeleccion(col);
       interior.appendChild(col);
     });
     cuerpo.appendChild(interior);
@@ -418,9 +420,11 @@
         mas.onclick = ev => { ev.stopPropagation(); cambiarVista('dia', d); };
         c.appendChild(mas);
       }
+      if (cerrado(d)) c.classList.add('cerrado');
       c.onclick = () => {
         if (d < t) return;
-        const base = mismoDia(d, t) ? Math.max(Math.ceil((ahoraMin() + 1) / 30) * 30, 9 * 60) : 9 * 60;
+        if (cerrado(d)) { toast('Los domingos el cowork está cerrado.', true); return; }
+        const base = mismoDia(d, t) ? Math.max(Math.ceil((ahoraMin() + 1) / 30) * 30, Math.max(9, H_INI) * 60) : Math.max(9, H_INI) * 60;
         if (base + 30 > H_FIN * 60) { toast('Ya no quedan horarios hoy.', true); return; }
         abrirDialogo({ fecha: clave, inicio: aHora(base), fin: aHora(Math.min(base + 60, H_FIN * 60)) });
       };
@@ -451,6 +455,15 @@
       ${CAL.esAdmin && (e.total || e.cliente_data) ? `<div class="pop-pago ${e.estado_pago}"><div><b>${({ pagado: 'Pagado', parcial: 'Pago parcial', pendiente: 'Sin pagar', sin_costo: 'Sin monto' })[e.estado_pago] || ''}</b>
         <small>${e.estado_pago === 'parcial' ? `Pagó S/ ${e.pagado_total.toFixed(2)} · falta S/ ${e.saldo.toFixed(2)}` : e.estado_pago === 'pagado' ? `${e.pagos.length} ${e.pagos.length === 1 ? 'pago' : 'pagos'}${e.metodo ? ' · ' + esc(e.metodo) : ''}` : e.saldo ? `Falta S/ ${e.saldo.toFixed(2)}` : ''}</small></div>
         <button class="btn chico ${e.saldo ? '' : 'sec'}" id="popPagos">${e.saldo ? 'Registrar pago' : 'Ver pagos'}</button></div>` : ''}`;
+    if (CAL.esAdmin && e.acceso) {
+      const ac = e.acceso, box = el('div', 'pop-acceso ' + ac.estado);
+      box.innerHTML = `<div class="pa-top"><span>Acceso del cliente</span><em>${esc(ac.estado_txt)}</em></div>
+        <div class="pa-cod"><b>${esc(ac.codigo)}</b><small>código para entrar en ${esc(location.host)}/portal</small></div>
+        <div class="pa-acc">${ac.whatsapp ? `<a class="btn chico" target="_blank" rel="noopener" href="${esc(ac.whatsapp)}">Enviar por WhatsApp</a>` : '<span class="muted">El cliente no tiene teléfono registrado</span>'}
+        <button class="btn sec chico" id="paCopiar">Copiar mensaje</button></div>`;
+      box.querySelector('#paCopiar').onclick = ev => navigator.clipboard.writeText(ac.mensaje).then(() => { ev.target.textContent = '✓ Copiado'; });
+      $('#popCuerpo').appendChild(box);
+    }
     pop.hidden = false;
     const bp = $('#popPagos');
     if (bp) bp.onclick = () => { cerrarPop(); abrirPagoReserva(e.id, r => { if (r) { Object.assign(e, r); dibujarVista(); toast(r.saldo ? `Pago registrado · falta S/ ${r.saldo.toFixed(2)}` : 'Reserva pagada por completo'); } }); };
@@ -641,10 +654,11 @@
   function crearRapido() {
     const t = hoy();
     const f = st.fecha < t ? t : st.fecha;
-    let a = mismoDia(f, t) ? Math.ceil((ahoraMin() + 1) / 30) * 30 : 9 * 60;
+    let a = mismoDia(f, t) ? Math.ceil((ahoraMin() + 1) / 30) * 30 : Math.max(9, H_INI) * 60;
     let fecha = f;
     if (a < H_INI * 60) a = H_INI * 60;
-    if (a + 30 > H_FIN * 60) { fecha = addDias(t, 1); a = 9 * 60; }
+    if (a + 30 > H_FIN * 60) { fecha = addDias(fecha, 1); a = Math.max(9, H_INI) * 60; }
+    while (cerrado(fecha)) { fecha = addDias(fecha, 1); a = Math.max(9, H_INI) * 60; }
     abrirDialogo({ fecha: ymd(fecha), inicio: aHora(a), fin: aHora(Math.min(a + 60, H_FIN * 60)) });
   }
 

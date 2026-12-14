@@ -9,6 +9,8 @@ from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
+from werkzeug.middleware.proxy_fix import ProxyFix  # noqa: E402
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)   # Render: enlaces con https
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-cambia-esto")
 db_url = os.environ.get("DATABASE_URL", "sqlite:///nexus.db")
 if db_url.startswith("postgres://"):
@@ -113,6 +115,8 @@ class Reserva(db.Model):
     monto = db.Column(db.Numeric(10, 2))                               # lo que se cobra
     pagado = db.Column(db.Boolean, nullable=False, default=False)
     metodo = db.Column(db.String(30))
+    acceso_token = db.Column(db.String(48), index=True)   # enlace del portal del cliente
+    acceso_codigo = db.Column(db.String(8), index=True)   # código corto para escribirlo
     creado = db.Column(db.DateTime, default=datetime.utcnow)
 
     usuario = db.relationship("Usuario", backref="reservas")
@@ -222,7 +226,8 @@ def cargar_usuario_y_csrf():
             session.pop("uid", None)
     # el dueño solo ve reportes (y puede cambiar su contraseña o salir)
     if g.usuario and g.usuario.es_dueno and request.endpoint not in (
-            "reportes", "reportes_exportar", "perfil", "logout", "static", "login", "error"):
+            "reportes", "reportes_exportar", "perfil", "logout", "static", "login", "error",
+            "web", "media_foto", "api_contacto") and not (request.endpoint or "").startswith("portal"):
         if request.path.startswith("/api/"):
             abort(403)
         return redirect(url_for("reportes"))
@@ -262,7 +267,7 @@ def parse_hora(s):
 
 
 # ---------------------------------------------------------------- autenticación
-@app.route("/")
+@app.route("/app")
 def inicio():
     if g.usuario and g.usuario.es_dueno:
         return redirect(url_for("reportes"))
@@ -456,8 +461,12 @@ def validar_reserva(espacio, fecha, ini, fin, excluir_id=None):
         return f"{espacio.nombre} es un plan mensual y no se reserva por horario."
     if fin <= ini:
         return "La hora de fin debe ser posterior a la de inicio."
-    if ini < time(7) or fin > time(22):
-        return "El horario de atención es de 07:00 a 22:00."
+    from web import horario
+    h_ini, h_fin, domingo = horario()
+    if ini < time(h_ini) or fin > time(h_fin):
+        return f"El horario de atención es de {h_ini:02d}:00 a {h_fin:02d}:00."
+    if fecha.weekday() == 6 and not domingo:
+        return "Los domingos el cowork está cerrado."
     if datetime.combine(fecha, ini) < datetime.now() - timedelta(minutes=5):
         return "No puedes reservar en una fecha u hora que ya pasó."
     q = Reserva.query.filter(
@@ -481,7 +490,6 @@ def validar_reserva(espacio, fecha, ini, fin, excluir_id=None):
     return None
 
 
-H_ATENCION = 15  # horas de atención al día (07:00 a 22:00), para calcular el % de uso
 
 METODOS_PAGO = ["Efectivo", "Yape / Plin", "Transferencia", "Tarjeta", "Depósito"]
 
@@ -534,6 +542,22 @@ def leer_datos_reserva(d):
     return espacio, fecha, parse_hora(d["hora_inicio"]), parse_hora(d["hora_fin"])
 
 
+def acceso_json(r):
+    from portal import acceso_estado
+    if not r.acceso_token:
+        return None
+    url = url_for("portal_entrar", token=r.acceso_token, _external=True)
+    est = acceso_estado(r)
+    tel = r.cliente.telefono if r.cliente else None
+    from web import wa_link
+    msg = (f"Hola {r.quien.split(' ')[0]} 👋, tu reserva en Nexus Cowork está confirmada: {r.espacio.nombre}, "
+           f"{r.fecha:%d/%m/%Y} de {r.hora_inicio:%H:%M} a {r.hora_fin:%H:%M}.\n\n"
+           f"Durante tu reserva puedes ver el Wi-Fi y pedirnos bebidas, impresiones o ayuda aquí:\n{url}\n"
+           f"Código de acceso: {r.acceso_codigo}")
+    return {"url": url, "codigo": r.acceso_codigo, "estado": est[0], "estado_txt": est[1],
+            "whatsapp": wa_link(tel, msg) if tel else None, "mensaje": msg}
+
+
 def reserva_json(r):
     from clientes import cliente_json
     propia = r.usuario_id == g.usuario.id and not r.cliente_id
@@ -555,6 +579,7 @@ def reserva_json(r):
         "pagado_total": r.pagado_total if admin else None, "saldo": r.saldo if admin else None,
         "pagos": [{"id": p.id, "monto": float(p.monto), "fecha": p.fecha.strftime("%d/%m/%Y"), "metodo": p.metodo}
                   for p in r.pagos] if admin else None,
+        "acceso": acceso_json(r) if admin else None,
         "propia": propia, "editable": ver_todo,
         "titulo": (r.quien if admin and not propia else ("Mi reserva" if ver_todo else "Reservado")),
     }
@@ -573,7 +598,10 @@ def reservas():
         from clientes import Empresa, cliente_json
         cli = db.session.get(Empresa, request.args.get("cliente", type=int))
         cliente_sel = cliente_json(cli, detalle=True) if cli else None
+    from web import horario
+    h_ini, h_fin, domingo = horario()
     return render_template("calendario.html", espacios=datos_esp, metodos=METODOS_PAGO, cliente_sel=cliente_sel,
+                           h_ini=h_ini, h_fin=h_fin, domingo=domingo,
                            espacio_sel=request.args.get("espacio", type=int),
                            crear=request.args.get("crear") == "1")
 
@@ -712,6 +740,8 @@ def api_reserva_crear():
         if err:
             db.session.rollback()
             return {"error": err}, 400
+    from portal import asegurar_acceso
+    asegurar_acceso(r)
     db.session.commit()
     return {"reserva": reserva_json(r)}, 201
 
@@ -754,6 +784,8 @@ def api_reserva_editar(rid):
         if err:
             db.session.rollback()
             return {"error": err}, 400
+    from portal import asegurar_acceso
+    asegurar_acceso(r)
     db.session.commit()
     db.session.refresh(r)
     return {"reserva": reserva_json(r)}
@@ -930,6 +962,8 @@ def inicializar():
                 "ALTER TABLE reservas ADD COLUMN IF NOT EXISTS pagado BOOLEAN NOT NULL DEFAULT false",
                 "ALTER TABLE reservas ADD COLUMN IF NOT EXISTS metodo VARCHAR(30)",
                 "ALTER TABLE venta_items ADD COLUMN IF NOT EXISTS costo NUMERIC(10,2)",
+                "ALTER TABLE reservas ADD COLUMN IF NOT EXISTS acceso_token VARCHAR(48)",
+                "ALTER TABLE reservas ADD COLUMN IF NOT EXISTS acceso_codigo VARCHAR(8)",
             ]:
                 db.session.execute(db.text(sql))
             db.session.commit()
@@ -949,12 +983,16 @@ def inicializar():
             db.session.add_all([Espacio(nombre=n, tipo=t, capacidad=c, modalidad=m, descripcion=d)
                                 for n, t, c, m, d in ESPACIOS_NEXUS])
         db.session.commit()
+        from portal import mantenimiento
+        mantenimiento()
 
 
 import clientes  # noqa: E402,F401  (directorio de clientes)
 import membresias  # noqa: E402,F401  (registra rutas y tablas de membresías)
 import tienda  # noqa: E402,F401  (productos, stock y ventas)
 import caja  # noqa: E402,F401  (caja del día y caja chica)
+import web  # noqa: E402,F401  (página pública, ajustes, fotos)
+import portal  # noqa: E402,F401  (portal del cliente y solicitudes)
 import reportes  # noqa: E402,F401  (reportes para el dueño)
 
 inicializar()

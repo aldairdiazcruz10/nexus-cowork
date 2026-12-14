@@ -6,7 +6,7 @@ from functools import wraps
 
 from flask import render_template, request, redirect, url_for, g, Response
 
-from app import app, db, Espacio, Reserva, ReservaPago, H_ATENCION
+from app import app, db, Espacio, Reserva, ReservaPago
 from membresias import Contrato, Cuota, MESES, sumar_meses
 from tienda import Venta, VentaItem, Producto
 from caja import MovCaja
@@ -121,7 +121,10 @@ def serie(d, h):
 def reporte_alquiler(d, h):
     rs = Reserva.query.filter(Reserva.fecha >= d, Reserva.fecha <= h, Reserva.estado == "confirmada").all()
     rs = [r for r in rs if r.cliente_id or r.total]          # solo alquileres (no uso interno)
-    dias = (h - d).days + 1
+    from web import horario
+    h_ini, h_fin, domingo = horario()
+    H_ATENCION = h_fin - h_ini
+    dias = sum(1 for i in range((h - d).days + 1) if domingo or (d.toordinal() + i) % 7 != 0)  # sin domingos si se cierra
     por_esp = {}
     for r in rs:
         e = por_esp.setdefault(r.espacio_id, {"nombre": r.espacio.nombre, "tipo": r.espacio.tipo, "n": 0, "horas": 0.0,

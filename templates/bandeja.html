@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitudes{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div><h1>Solicitudes</h1><p>Lo que piden los clientes desde su portal y los contactos que llegan desde la página web.</p></div>
+  <div class="tabs">
+    <a href="{{ url_for('bandeja') }}" class="{{ 'activo' if ver == 'solicitudes' }}">Clientes en el cowork {% if abiertas %}<span class="tab-n">{{ abiertas|length }}</span>{% endif %}</a>
+    <a href="{{ url_for('bandeja', ver='contactos') }}" class="{{ 'activo' if ver == 'contactos' }}">Contactos de la web {% set cn = contactos|selectattr('estado', 'equalto', 'nuevo')|list|length %}{% if cn %}<span class="tab-n">{{ cn }}</span>{% endif %}</a>
+  </div>
+</div>
+
+{% if ver == 'solicitudes' %}
+<section class="bandeja">
+  {% for s in abiertas %}{% set r = s.reserva %}
+  <article class="sol {{ s.estado }} t-{{ s.tipo }}">
+    <div class="sol-ico">{{ {'pedido': '☕', 'impresion': '🖨️', 'incidencia': '🛠️', 'otro': '💬'}[s.tipo] }}</div>
+    <div class="sol-cuerpo">
+      <div class="sol-cab"><b>{{ TIPOS_SOL[s.tipo] }}</b><span class="etq {{ ESTADOS_SOL[s.estado][1] }}">{{ ESTADOS_SOL[s.estado][0] }}</span>
+        <small>hace <span class="hace" data-t="{{ s.creado.isoformat() }}"></span></small></div>
+      <p class="sol-quien"><b>{{ r.quien }}</b> · {{ r.espacio.nombre }}{% if r.cliente and r.cliente.telefono %} · {{ r.cliente.telefono }}{% endif %}</p>
+      {% if s.items_lista %}<p class="sol-det">{% for i in s.items_lista %}{{ i.cantidad }}× {{ i.nombre }}{{ ', ' if not loop.last }}{% endfor %} · <b>{{ s.total_estimado|soles }}</b></p>{% endif %}
+      {% if s.tipo == 'impresion' %}<p class="sol-det">{{ s.copias or 1 }} {{ 'copia' if (s.copias or 1) == 1 else 'copias' }} · {{ 'a color' if s.color else 'blanco y negro' }}
+        {% if s.archivo %}· <a class="link-negro" href="{{ url_for('solicitud_archivo', sid=s.id) }}" target="_blank">📄 {{ s.archivo.nombre }}</a>{% endif %}</p>{% endif %}
+      {% if s.detalle %}<p class="sol-nota">{{ s.detalle }}</p>{% endif %}
+    </div>
+    <div class="sol-acc">
+      {% if s.estado == 'nueva' %}<button class="btn sec" onclick="estado({{ s.id }}, 'en_proceso')">Voy en camino</button>{% endif %}
+      {% if s.tipo == 'pedido' %}<button class="btn" onclick='cobrar({{ s.id }}, {{ s.items_lista|tojson }}, "Pedido de {{ r.quien }} ({{ r.espacio.nombre }})")'>Cobrar y entregar</button>
+      {% elif s.tipo == 'impresion' %}{% set pid = producto_impresion(s.color) %}{% if pid %}<button class="btn" onclick='cobrar({{ s.id }}, [{"producto_id": {{ pid }}, "cantidad": {{ s.copias or 1 }}}], "Impresión de {{ r.quien }}")'>Cobrar impresión</button>{% endif %}{% endif %}
+      <button class="btn {{ 'sec' if s.tipo in ('pedido', 'impresion') else '' }}" onclick="estado({{ s.id }}, 'atendida')">Marcar atendida</button>
+      <button class="btn-ico" title="Cancelar solicitud" aria-label="Cancelar solicitud" onclick="if(confirm('¿Cancelar esta solicitud?')) estado({{ s.id }}, 'cancelada')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+  </article>
+  {% else %}
+  <div class="vacio-grande"><b>Todo en orden 🙌</b><p>Cuando un cliente pida algo desde su portal aparecerá aquí al instante, con un aviso en el menú.</p></div>
+  {% endfor %}
+</section>
+
+{% if cerradas %}
+<section class="bloque">
+  <h2>Atendidas recientemente</h2>
+  <table><tbody>
+  {% for s in cerradas %}<tr><td class="muted">{{ s.actualizado.strftime('%d/%m %H:%M') if s.actualizado }}</td><td><b>{{ TIPOS_SOL[s.tipo] }}</b><small class="sub">{{ s.reserva.quien }} · {{ s.reserva.espacio.nombre }}</small></td>
+    <td>{% if s.items_lista %}{% for i in s.items_lista %}{{ i.cantidad }}× {{ i.nombre }}{{ ', ' if not loop.last }}{% endfor %}{% else %}{{ s.detalle or '' }}{% endif %}</td>
+    <td><span class="etq {{ ESTADOS_SOL[s.estado][1] }}">{{ ESTADOS_SOL[s.estado][0] }}</span>{% if s.venta_id %} <span class="etq ok">Cobrado</span>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
+
+{% else %}
+<section class="bloque">
+  {% if contactos %}
+  <div class="tabla-scroll"><table>
+    <thead><tr><th>Fecha</th><th>Contacto</th><th>Le interesa</th><th>Mensaje</th><th>Estado</th><th></th></tr></thead>
+    <tbody>
+    {% for c in contactos %}
+      <tr class="{{ 'inactivo-fila' if c.estado == 'cerrado' }}">
+        <td class="muted">{{ c.creado.strftime('%d/%m %H:%M') }}</td>
+        <td><b>{{ c.nombre }}</b>{% if c.empresa %}<small class="sub">{{ c.empresa }}</small>{% endif %}<small class="sub">{{ c.telefono }}</small></td>
+        <td>{{ c.servicio or '—' }}{% if c.fecha %}<small class="sub">Para: {{ c.fecha }}</small>{% endif %}</td>
+        <td class="msg">{{ c.mensaje or '—' }}</td>
+        <td><select class="sel-estado e-{{ c.estado }}" onchange="estadoContacto({{ c.id }}, this.value)">
+          {% for k, t in [('nuevo', 'Nuevo'), ('contactado', 'Contactado'), ('cerrado', 'Cerrado')] %}<option value="{{ k }}" {{ 'selected' if c.estado == k }}>{{ t }}</option>{% endfor %}</select></td>
+        <td><a class="btn chico" target="_blank" rel="noopener" onclick="estadoContacto({{ c.id }}, 'contactado', true)"
+          href="{{ wa_link(c.telefono, 'Hola ' ~ c.nombre.split(' ')[0] ~ ', te escribimos de Nexus Cowork 👋 sobre tu consulta' ~ (' por ' ~ c.servicio if c.servicio else '') ~ '.') }}">Responder</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="vacio">Aún no llegan contactos desde la página web.</p>{% endif %}
+</section>
+{% endif %}
+{% include "_venta_modal.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function estado(id, e) { try { await postJSON(`/api/solicitudes/${id}`, { estado: e }); location.reload(); } catch (x) { alert(x.message); } }
+function cobrar(id, items, nota) {
+  abrirVenta(async v => { try { await postJSON(`/api/solicitudes/${id}`, { estado: 'atendida', venta_id: v.id }); } finally { location.reload(); } }, items, nota);
+}
+async function estadoContacto(id, e, silencio) { try { await postJSON(`/api/contactos/${id}`, { estado: e }); if (!silencio) location.reload(); } catch (x) { alert(x.message); } }
+function hace() {
+  document.querySelectorAll('.hace').forEach(s => {
+    const m = Math.max(0, Math.round((Date.now() - new Date(s.dataset.t)) / 60000));
+    s.textContent = m < 1 ? 'un momento' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  });
+}
+hace(); setInterval(hace, 30000);
+// si llega algo nuevo mientras está abierta, recargar
+window.addEventListener('nexus:nueva-solicitud', () => { if (!document.querySelector('dialog[open]')) location.reload(); });
+</script>
+{% endblock %}
