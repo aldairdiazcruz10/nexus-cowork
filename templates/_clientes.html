@@ -1,0 +1,59 @@
+{# Componentes de clientes: buscador (picker) y ventana para crear/editar #}
+
+{% macro picker(id, solo_empresas=false) -%}
+<div class="cp" id="{{ id }}" data-solo-empresas="{{ '1' if solo_empresas else '0' }}">
+  <div class="cp-buscar">
+    <svg class="cp-lupa" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input class="cp-input" type="text" autocomplete="off" placeholder="{{ 'RUC o razón social' if solo_empresas else 'DNI, RUC o nombre del cliente' }}" aria-label="Buscar cliente">
+    <div class="cp-sug" hidden role="listbox"></div>
+  </div>
+  <div class="cp-sel" hidden>
+    <span class="cp-av"></span>
+    <div class="cp-info"><b class="cp-nom"></b><small class="cp-doc"></small></div>
+    <span class="cp-tags"></span>
+    <button type="button" class="cp-cambiar">Cambiar</button>
+  </div>
+  <div class="cp-nuevo" hidden>
+    <div class="cp-nuevo-tit"><b>Cliente nuevo</b><button type="button" class="cp-cancelar">Buscar otro</button></div>
+    <div class="seg cp-tipo">
+      {% if not solo_empresas %}<label><input type="radio" name="{{ id }}_tipo" value="DNI" checked><span>DNI</span></label>{% endif %}
+      <label><input type="radio" name="{{ id }}_tipo" value="RUC" {{ 'checked' if solo_empresas }}><span>RUC</span></label>
+      {% if not solo_empresas %}<label><input type="radio" name="{{ id }}_tipo" value="CE"><span>C. extranjería</span></label>{% endif %}
+    </div>
+    <div class="form-grid">
+      <div class="f"><label class="cp-lbl-doc">Número</label><input data-k="documento" inputmode="numeric" maxlength="12"></div>
+      <div class="f"><label class="cp-lbl-nom">Nombre completo</label><input data-k="nombre" maxlength="160"></div>
+      <div class="f solo-ruc" hidden><label>Representante legal</label><input data-k="representante" maxlength="160"></div>
+      <div class="f"><label>Teléfono</label><input data-k="telefono" maxlength="40" inputmode="tel"></div>
+      <div class="f"><label>Correo</label><input data-k="email" type="email" maxlength="160"></div>
+      <div class="f solo-ruc" hidden><label>Dirección SUNAT</label>
+        <select data-k="direccion_sunat"><option value="otra">Otra dirección</option><option value="nexus">Registrada en Nexus</option></select></div>
+    </div>
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro modal_cliente() -%}
+<dialog id="dlgCliente" class="dlg-cli">
+  <form id="fCliente" novalidate>
+    <div class="dlg-top"><h2 id="cliTitulo">Nuevo cliente</h2>
+      <button type="button" class="ico-btn" onclick="dlgCliente.close()" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="seg" id="cliTipo">
+      <label><input type="radio" name="cli_tipo" value="RUC" checked><span>Empresa (RUC)</span></label>
+      <label><input type="radio" name="cli_tipo" value="DNI"><span>Persona (DNI)</span></label>
+      <label><input type="radio" name="cli_tipo" value="CE"><span>C. extranjería</span></label>
+    </div>
+    <div class="form-grid" style="margin-top:14px">
+      <div class="f"><label id="cliLblDoc">RUC</label><input id="cliDoc" inputmode="numeric" maxlength="12" required></div>
+      <div class="f"><label id="cliLblNom">Razón social</label><input id="cliNom" maxlength="160" required></div>
+      <div class="f cli-ruc"><label>Representante legal</label><input id="cliRep" maxlength="160"></div>
+      <div class="f"><label>Teléfono</label><input id="cliTel" maxlength="40" inputmode="tel"></div>
+      <div class="f"><label>Correo</label><input id="cliEmail" type="email" maxlength="160"></div>
+      <div class="f cli-ruc"><label>Dirección SUNAT</label><select id="cliSunat"><option value="otra">Otra dirección</option><option value="nexus">Registrada en Nexus</option></select></div>
+      <div class="f ancho"><label>Notas</label><input id="cliNotas" maxlength="500" placeholder="Opcional"></div>
+    </div>
+    <div class="dlg-error" id="cliError" hidden></div>
+    <div class="pie"><button type="button" class="btn sec" onclick="dlgCliente.close()">Cancelar</button><button class="btn" id="cliGuardar">Guardar cliente</button></div>
+  </form>
+</dialog>
+{%- endmacro %}

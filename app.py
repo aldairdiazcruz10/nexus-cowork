@@ -58,6 +58,7 @@ class Espacio(db.Model):
     capacidad = db.Column(db.Integer, nullable=False, default=1)
     precio_hora = db.Column(db.Numeric(10, 2), nullable=False, default=0)  # precio por unidad de la modalidad
     modalidad = db.Column(db.String(10), nullable=False, default="hora")  # hora | dia | mes
+    precio_dia = db.Column(db.Numeric(10, 2))  # alquiler diario de oficinas que también se alquilan por mes
     descripcion = db.Column(db.String(255))
     activo = db.Column(db.Boolean, nullable=False, default=True)
 
@@ -67,7 +68,18 @@ class Espacio(db.Model):
 
     @property
     def reservable(self):
-        return self.modalidad in ("hora", "dia")
+        # las oficinas privadas se alquilan por mes, pero también por día cuando están libres
+        return self.modalidad in ("hora", "dia") or self.tipo == "Oficina privada"
+
+    @property
+    def alquiler_diario(self):
+        return self.modalidad == "mes" and self.tipo == "Oficina privada"
+
+    def precio_sugerido(self, horas):
+        if self.alquiler_diario:
+            return float(self.precio_dia or 0)
+        p = float(self.precio_hora or 0)
+        return p * horas if self.modalidad == "hora" else p
 
     @property
     def precio_txt(self):
@@ -85,10 +97,15 @@ class Reserva(db.Model):
     hora_fin = db.Column(db.Time, nullable=False)
     estado = db.Column(db.String(20), nullable=False, default="confirmada")  # confirmada | cancelada
     nota = db.Column(db.String(255))
+    cliente_id = db.Column(db.Integer, db.ForeignKey("empresas.id"))   # cliente que alquila (recepción)
+    monto = db.Column(db.Numeric(10, 2))                               # lo que se cobra
+    pagado = db.Column(db.Boolean, nullable=False, default=False)
+    metodo = db.Column(db.String(30))
     creado = db.Column(db.DateTime, default=datetime.utcnow)
 
     usuario = db.relationship("Usuario", backref="reservas")
     espacio = db.relationship("Espacio", backref="reservas")
+    cliente = db.relationship("Empresa", backref="reservas")
 
     @property
     def horas(self):
@@ -98,8 +115,13 @@ class Reserva(db.Model):
 
     @property
     def total(self):
-        p = float(self.espacio.precio_hora or 0)
-        return p * self.horas if self.espacio.modalidad == "hora" else p
+        if self.monto is not None:
+            return float(self.monto)
+        return self.espacio.precio_sugerido(self.horas)
+
+    @property
+    def quien(self):
+        return self.cliente.razon_social if self.cliente else self.usuario.nombre
 
 
 TIPOS_ESPACIO = ["Sala de reuniones", "Auditorio", "Oficina privada", "Oficina virtual",
@@ -249,9 +271,23 @@ def panel():
         "proximas": q.count(),
         "usuarios": Usuario.query.filter_by(activo=True).count(),
     }
+    if g.usuario.es_admin:
+        from membresias import Cuota
+        alq = [r for r in reservas_hoy.all() if r.pagado]
+        cuotas = Cuota.query.filter(Cuota.pagado.is_(True), Cuota.fecha_pago == date.today()).all()
+        stats["ingreso_alquiler"] = sum(float(r.monto or 0) for r in alq)
+        stats["ingreso_membresia"] = sum(float(q.monto_pagado or q.monto) for q in cuotas)
+        stats["ingreso_hoy"] = stats["ingreso_alquiler"] + stats["ingreso_membresia"]
+        stats["por_cobrar_hoy"] = sum(r.total for r in reservas_hoy.all() if not r.pagado and r.cliente_id)
     ocupados = {r.espacio_id for r in reservas_hoy.all()}
-    espacios = [e for e in Espacio.query.filter_by(activo=True).order_by(Espacio.nombre).all()
-                if e.reservable]
+    activos = Espacio.query.filter_by(activo=True).order_by(Espacio.nombre).all()
+    espacios = [e for e in activos if e.reservable and not e.alquiler_diario]
+    from membresias import Contrato
+    con_mes = {c.espacio_id for c in Contrato.query.filter(
+        Contrato.cancelado.is_(False), Contrato.fecha_inicio <= date.today(), Contrato.fecha_fin >= date.today()).all()}
+    oficinas = [e for e in activos if e.alquiler_diario]
+    stats["oficinas_libres"] = sum(1 for e in oficinas if e.id not in con_mes and e.id not in ocupados)
+    stats["oficinas_total"] = len(oficinas)
     return render_template("panel.html", proximas=proximas, stats=stats,
                            espacios=espacios, ocupados=ocupados)
 
@@ -283,6 +319,8 @@ def espacio_guardar():
         e.capacidad = max(1, int(f.get("capacidad") or 1))
         e.precio_hora = max(0, float(f.get("precio_hora") or 0))
         e.modalidad = f.get("modalidad") if f.get("modalidad") in MODALIDADES else "hora"
+        pd = f.get("precio_dia")
+        e.precio_dia = max(0, float(pd)) if pd not in (None, "") else None
         e.descripcion = f.get("descripcion", "").strip()[:255]
     except (KeyError, ValueError):
         flash("Revisa los datos del espacio.", "error")
@@ -342,7 +380,33 @@ def validar_reserva(espacio, fecha, ini, fin, excluir_id=None):
     if choque:
         return (f"{espacio.nombre} ya está reservado de "
                 f"{choque.hora_inicio:%H:%M} a {choque.hora_fin:%H:%M} ese día.")
+    if espacio.alquiler_diario:
+        from membresias import Contrato
+        con = Contrato.query.filter(
+            Contrato.espacio_id == espacio.id, Contrato.fecha_inicio <= fecha, Contrato.fecha_fin >= fecha,
+            db.or_(Contrato.cancelado.is_(False), Contrato.fecha_cancelacion > fecha)).first()
+        if con:
+            return (f"{espacio.nombre} está alquilada por mes a {con.empresa.razon_social} "
+                    f"hasta el {con.fecha_fin:%d/%m/%Y}.")
     return None
+
+
+METODOS_PAGO = ["Efectivo", "Yape / Plin", "Transferencia", "Tarjeta", "Depósito"]
+
+
+def aplicar_cobro(r, d):
+    """Monto, estado de pago y método (solo administración)."""
+    if "monto" in d:
+        try:
+            r.monto = max(0.0, float(d["monto"])) if d["monto"] not in (None, "") else None
+        except (TypeError, ValueError):
+            pass
+    if "pagado" in d:
+        r.pagado = bool(d["pagado"])
+    if "metodo" in d:
+        r.metodo = d["metodo"] if d["metodo"] in METODOS_PAGO else None
+    if not r.pagado:
+        r.metodo = None
 
 
 def leer_datos_reserva(d):
@@ -352,34 +416,41 @@ def leer_datos_reserva(d):
 
 
 def reserva_json(r):
-    propia = r.usuario_id == g.usuario.id
-    ver_todo = propia or g.usuario.es_admin
+    from clientes import cliente_json
+    propia = r.usuario_id == g.usuario.id and not r.cliente_id
+    admin = g.usuario.es_admin
+    ver_todo = propia or admin or r.usuario_id == g.usuario.id
     return {
         "id": r.id, "fecha": r.fecha.isoformat(),
         "inicio": r.hora_inicio.strftime("%H:%M"), "fin": r.hora_fin.strftime("%H:%M"),
         "espacio_id": r.espacio_id, "espacio": r.espacio.nombre, "tipo": r.espacio.tipo,
         "color": COLORES_TIPO.get(r.espacio.tipo, "#5F6368"),
-        "cliente": r.usuario.nombre if ver_todo else None,
-        "usuario_id": r.usuario_id if ver_todo else None,
+        "cliente": r.quien if ver_todo else None,
+        "cliente_data": cliente_json(r.cliente) if (admin and r.cliente) else None,
+        "documento": f"{r.cliente.tipo_doc} {r.cliente.ruc}" if (admin and r.cliente) else None,
         "nota": r.nota if ver_todo else None,
         "total": round(r.total, 2) if ver_todo else None,
+        "monto": float(r.monto) if (admin and r.monto is not None) else None,
+        "pagado": r.pagado if ver_todo else None, "metodo": r.metodo if admin else None,
         "propia": propia, "editable": ver_todo,
-        "titulo": (r.usuario.nombre if g.usuario.es_admin and not propia else
-                   ("Mi reserva" if propia else "Reservado")),
+        "titulo": (r.quien if admin and not propia else ("Mi reserva" if ver_todo else "Reservado")),
     }
 
 
 @app.route("/reservas")
 @login_requerido
 def reservas():
-    espacios = espacios_reservables()
-    usuarios = Usuario.query.filter_by(activo=True).order_by(Usuario.nombre).all() \
-        if g.usuario.es_admin else []
+    espacios = sorted(espacios_reservables(), key=lambda e: (e.alquiler_diario, e.nombre))
     datos_esp = [{"id": e.id, "nombre": e.nombre, "tipo": e.tipo, "capacidad": e.capacidad,
-                  "modalidad": e.modalidad, "precio": float(e.precio_hora or 0),
+                  "modalidad": "oficina" if e.alquiler_diario else e.modalidad,
+                  "precio": float((e.precio_dia if e.alquiler_diario else e.precio_hora) or 0),
                   "color": COLORES_TIPO.get(e.tipo, "#5F6368")} for e in espacios]
-    datos_usr = [{"id": u.id, "nombre": u.nombre} for u in usuarios]
-    return render_template("calendario.html", espacios=datos_esp, usuarios=datos_usr,
+    cliente_sel = None
+    if g.usuario.es_admin and request.args.get("cliente", type=int):
+        from clientes import Empresa, cliente_json
+        cli = db.session.get(Empresa, request.args.get("cliente", type=int))
+        cliente_sel = cliente_json(cli, detalle=True) if cli else None
+    return render_template("calendario.html", espacios=datos_esp, metodos=METODOS_PAGO, cliente_sel=cliente_sel,
                            espacio_sel=request.args.get("espacio", type=int),
                            crear=request.args.get("crear") == "1")
 
@@ -387,16 +458,42 @@ def reservas():
 @app.route("/reservas/lista")
 @login_requerido
 def reservas_lista():
-    filtro = request.args.get("ver", "proximas")
+    filtro = request.args.get("ver", "hoy" if g.usuario.es_admin else "proximas")
     q = Reserva.query
     if not g.usuario.es_admin:
         q = q.filter(Reserva.usuario_id == g.usuario.id)
-    if filtro == "proximas":
-        q = q.filter(Reserva.fecha >= date.today(), Reserva.estado == "confirmada")
-        q = q.order_by(Reserva.fecha, Reserva.hora_inicio)
+        if filtro == "hoy":
+            filtro = "proximas"
+    caja, dia = None, date.today()
+    if filtro == "hoy":
+        try:
+            dia = datetime.strptime(request.args.get("dia", ""), "%Y-%m-%d").date()
+        except ValueError:
+            dia = date.today()
+        q = q.filter(Reserva.fecha == dia, Reserva.estado == "confirmada").order_by(Reserva.hora_inicio)
+        lista = q.all()
+        from membresias import Cuota
+        cuotas = Cuota.query.filter(Cuota.pagado.is_(True), Cuota.fecha_pago == dia).all()
+        caja = {
+            "cobrado": sum(float(r.monto or 0) for r in lista if r.pagado),
+            "por_cobrar": sum(r.total for r in lista if not r.pagado and r.cliente_id),
+            "membresias": sum(float(c.monto_pagado or c.monto) for c in cuotas),
+            "cuotas": cuotas,
+        }
+        por_metodo = {}
+        for r in lista:
+            if r.pagado:
+                por_metodo[r.metodo or "Sin indicar"] = por_metodo.get(r.metodo or "Sin indicar", 0) + float(r.monto or 0)
+        for c in cuotas:
+            por_metodo[c.metodo or "Sin indicar"] = por_metodo.get(c.metodo or "Sin indicar", 0) + float(c.monto_pagado or c.monto)
+        caja["por_metodo"] = sorted(por_metodo.items(), key=lambda x: -x[1])
+    elif filtro == "proximas":
+        lista = q.filter(Reserva.fecha >= date.today(), Reserva.estado == "confirmada") \
+            .order_by(Reserva.fecha, Reserva.hora_inicio).limit(300).all()
     else:
-        q = q.order_by(Reserva.fecha.desc(), Reserva.hora_inicio.desc())
-    return render_template("reservas.html", reservas=q.limit(300).all(), filtro=filtro)
+        lista = q.order_by(Reserva.fecha.desc(), Reserva.hora_inicio.desc()).limit(300).all()
+    return render_template("reservas.html", reservas=lista, filtro=filtro, caja=caja, dia=dia,
+                           metodos=METODOS_PAGO, timedelta=timedelta)
 
 
 @app.route("/api/reservas")
@@ -423,17 +520,21 @@ def api_reserva_crear():
         espacio, fecha, ini, fin = leer_datos_reserva(d)
     except (KeyError, ValueError, TypeError):
         return {"error": "Completa espacio, fecha y horario."}, 400
-    uid = g.usuario.id
-    if g.usuario.es_admin and d.get("usuario_id"):
-        u = db.session.get(Usuario, int(d["usuario_id"]))
-        if not u or not u.activo:
-            return {"error": "Ese cliente no existe o está desactivado."}, 400
-        uid = u.id
     error = validar_reserva(espacio, fecha, ini, fin)
     if error:
         return {"error": error}, 409
-    r = Reserva(usuario_id=uid, espacio_id=espacio.id, fecha=fecha, hora_inicio=ini,
-                hora_fin=fin, nota=(d.get("nota") or "").strip()[:255])
+    cliente = None
+    if g.usuario.es_admin:
+        from clientes import obtener_cliente
+        cliente, err = obtener_cliente(d, requerido=False)
+        if err:
+            db.session.rollback()
+            return {"error": err}, 400
+    r = Reserva(usuario_id=g.usuario.id, espacio_id=espacio.id, fecha=fecha, hora_inicio=ini,
+                hora_fin=fin, nota=(d.get("nota") or "").strip()[:255],
+                cliente_id=cliente.id if cliente else None)
+    if g.usuario.es_admin:
+        aplicar_cobro(r, d)
     db.session.add(r)
     db.session.commit()
     return {"reserva": reserva_json(r)}, 201
@@ -455,16 +556,25 @@ def api_reserva_editar(rid):
         espacio, fecha, ini, fin = leer_datos_reserva(base)
     except (KeyError, ValueError, TypeError):
         return {"error": "Datos inválidos."}, 400
-    error = validar_reserva(espacio, fecha, ini, fin, excluir_id=r.id)
+    movio = (espacio.id, fecha, ini, fin) != (r.espacio_id, r.fecha, r.hora_inicio, r.hora_fin)
+    # si solo cambian cliente, cobro o nota (p. ej. cobrar una reserva que ya pasó) no se revalida el horario
+    error = validar_reserva(espacio, fecha, ini, fin, excluir_id=r.id) if movio else None
     if error:
         return {"error": error}, 409
     r.espacio_id, r.fecha, r.hora_inicio, r.hora_fin = espacio.id, fecha, ini, fin
     if "nota" in d:
         r.nota = (d.get("nota") or "").strip()[:255]
-    if g.usuario.es_admin and d.get("usuario_id"):
-        u = db.session.get(Usuario, int(d["usuario_id"]))
-        if u and u.activo:
-            r.usuario_id = u.id
+    if g.usuario.es_admin:
+        if d.get("cliente_id") or d.get("cliente_nuevo"):
+            from clientes import obtener_cliente
+            cliente, err = obtener_cliente(d)
+            if err:
+                db.session.rollback()
+                return {"error": err}, 400
+            r.cliente_id = cliente.id
+        elif "cliente_id" in d and d["cliente_id"] is None:
+            r.cliente_id = None
+        aplicar_cobro(r, d)
     db.session.commit()
     db.session.refresh(r)
     return {"reserva": reserva_json(r)}
@@ -588,8 +698,17 @@ def inicializar():
     with app.app_context():
         db.create_all()
         if db.engine.dialect.name == "postgresql":
-            db.session.execute(db.text(
-                "ALTER TABLE espacios ADD COLUMN IF NOT EXISTS modalidad VARCHAR(10) NOT NULL DEFAULT 'hora'"))
+            for sql in [
+                "ALTER TABLE espacios ADD COLUMN IF NOT EXISTS modalidad VARCHAR(10) NOT NULL DEFAULT 'hora'",
+                "ALTER TABLE espacios ADD COLUMN IF NOT EXISTS precio_dia NUMERIC(10,2)",
+                "ALTER TABLE empresas ADD COLUMN IF NOT EXISTS tipo_doc VARCHAR(5) NOT NULL DEFAULT 'RUC'",
+                "ALTER TABLE empresas ALTER COLUMN ruc TYPE VARCHAR(15)",
+                "ALTER TABLE reservas ADD COLUMN IF NOT EXISTS cliente_id INTEGER REFERENCES empresas(id)",
+                "ALTER TABLE reservas ADD COLUMN IF NOT EXISTS monto NUMERIC(10,2)",
+                "ALTER TABLE reservas ADD COLUMN IF NOT EXISTS pagado BOOLEAN NOT NULL DEFAULT false",
+                "ALTER TABLE reservas ADD COLUMN IF NOT EXISTS metodo VARCHAR(30)",
+            ]:
+                db.session.execute(db.text(sql))
             db.session.commit()
         if not Usuario.query.first():
             admin = Usuario(nombre="Administrador",
@@ -604,6 +723,7 @@ def inicializar():
         db.session.commit()
 
 
+import clientes  # noqa: E402,F401  (directorio de clientes)
 import membresias  # noqa: E402,F401  (registra rutas y tablas de membresías)
 
 inicializar()

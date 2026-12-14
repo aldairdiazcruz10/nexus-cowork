@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_clientes.html" import picker %}
 {% block titulo %}Reservas{% endblock %}
 {% block main_clase %}full{% endblock %}
 {% block contenido %}
@@ -71,9 +72,9 @@
       <select id="fEspacio" required></select>
     </div>
     {% if yo.es_admin %}
-    <div class="dlg-fila">
+    <div class="dlg-fila arriba">
       <svg class="dlg-ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-      <select id="fCliente"></select>
+      <div class="dlg-flex">{{ picker('rCliente') }}</div>
     </div>
     {% endif %}
     <div class="dlg-fila">
@@ -88,6 +89,16 @@
       <input id="fNota" maxlength="255" placeholder="Agregar nota (opcional)">
     </div>
     <div class="dlg-precio" id="fPrecio"></div>
+    {% if yo.es_admin %}
+    <div class="dlg-fila dlg-cobro">
+      <svg class="dlg-ico" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+      <div class="cobro">
+        <label class="monto-in"><span>S/</span><input type="number" id="fMonto" min="0" step="0.01" placeholder="0.00" aria-label="Monto a cobrar"></label>
+        <label class="check-linea"><input type="checkbox" id="fPagado"> Pagado</label>
+        <select id="fMetodo" aria-label="Método de pago">{% for m in metodos %}<option>{{ m }}</option>{% endfor %}</select>
+      </div>
+    </div>
+    {% endif %}
     <div class="dlg-error" id="fError" hidden></div>
     <div class="dlg-pie">
       <button type="button" class="btn sec" data-cerrar>Cancelar</button>
@@ -103,10 +114,11 @@
 <script>
 const CAL = {
   espacios: {{ espacios|tojson }},
-  usuarios: {{ usuarios|tojson }},
   esAdmin: {{ 'true' if yo.es_admin else 'false' }},
   yoId: {{ yo.id }},
   csrf: {{ csrf_token()|tojson }},
+  clienteSel: {{ cliente_sel|tojson }},
+  metodos: {{ metodos|tojson }},
   espacioSel: {{ espacio_sel|tojson }},
   crear: {{ 'true' if crear else 'false' }},
 };

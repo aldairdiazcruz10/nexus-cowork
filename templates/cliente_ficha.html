@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_clientes.html" import modal_cliente %}
+{% block titulo %}{{ c.razon_social }}{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div class="cli-cab">
+    <span class="cp-av grande {{ 'fijo' if c.es_fijo }}">{{ c.iniciales }}</span>
+    <div>
+      <a class="volver" href="{{ url_for('clientes') }}">← Clientes</a>
+      <h1>{{ c.razon_social }} {% if c.es_fijo %}<span class="etq am etq-h1">Empresa fija</span>{% else %}<span class="etq gris etq-h1">Por día</span>{% endif %}</h1>
+      <p><span class="doc-tag">{{ c.tipo_doc }}</span> {{ c.ruc or '—' }}{% if c.telefono %} · {{ c.telefono }}{% endif %}{% if c.email %} · {{ c.email }}{% endif %}</p>
+    </div>
+  </div>
+  <div class="acciones">
+    <button class="btn sec" onclick="abrirCliente(CLIENTE)">Editar datos</button>
+    <a class="btn sec" href="{{ url_for('reservas', crear=1, cliente=c.id) }}">Alquilar espacio</a>
+    <button class="btn" onclick="abrirMembresia({ cliente: CLIENTE })">+ Membresía</button>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat"><small>Alquileres por día</small><b>{{ resumen.visitas }}</b></div>
+  <div class="stat"><small>Pagado en alquileres</small><b>{{ resumen.gastado|soles }}</b></div>
+  <div class="stat"><small>Pagado en membresías</small><b>{{ resumen.membresias|soles }}</b></div>
+  <div class="stat {{ 'alerta-kpi' if resumen.por_cobrar }}"><small>Por cobrar</small><b>{{ resumen.por_cobrar|soles }}</b><span class="nota-kpi">alquileres sin pagar</span></div>
+</div>
+
+<div class="det-grid">
+  <section class="bloque">
+    <h2>Datos</h2>
+    <dl class="datos">
+      <dt>{{ 'Razón social' if c.es_empresa else 'Nombre' }}</dt><dd>{{ c.razon_social }}</dd>
+      <dt>{{ c.tipo_doc }}</dt><dd>{{ c.ruc or '—' }}</dd>
+      {% if c.es_empresa %}<dt>Representante</dt><dd>{{ c.representante or '—' }}</dd>{% endif %}
+      <dt>Teléfono</dt><dd>{% if c.telefono %}<a href="tel:{{ c.telefono|replace(' ', '') }}">{{ c.telefono }}</a>{% else %}—{% endif %}</dd>
+      <dt>Correo</dt><dd>{% if c.email %}<a href="mailto:{{ c.email }}">{{ c.email }}</a>{% else %}—{% endif %}</dd>
+      {% if c.es_empresa %}<dt>Dirección SUNAT</dt><dd>{% if c.direccion_sunat == 'nexus' %}<span class="etq ok">Registrada en Nexus</span>{% else %}<span class="etq gris">Otra dirección</span>{% endif %}</dd>{% endif %}
+      <dt>Cliente desde</dt><dd>{{ c.creado.strftime('%d/%m/%Y') if c.creado else '—' }}</dd>
+      {% if c.notas %}<dt>Notas</dt><dd>{{ c.notas }}</dd>{% endif %}
+    </dl>
+  </section>
+
+  <section class="bloque">
+    <h2>Membresías <button class="btn sec chico" onclick="abrirMembresia({ cliente: CLIENTE })">+ Nueva</button></h2>
+    {% for o in c.contratos %}
+      <a class="otro-con" href="{{ url_for('membresia_detalle', cid=o.id) }}">
+        <span><b>{{ o.espacio.nombre }}</b> · {{ o.monto_mensual|soles }}/mes<small class="sub">{{ o.fecha_inicio|f }} – {{ o.fecha_fin|f }}{% if o.cuotas_atrasadas %} · <b style="color:#b3261e">debe {{ o.deuda|soles }}</b>{% endif %}</small></span>
+        <span class="etq {{ ESTADOS_CONTRATO[o.estado][1] }}">{{ ESTADOS_CONTRATO[o.estado][0] }}</span>
+      </a>
+    {% else %}
+      <p class="vacio" style="padding:14px">Sin membresías. Si alquila una oficina fija por mes, créale una.</p>
+    {% endfor %}
+  </section>
+</div>
+
+<section class="bloque">
+  <h2>Alquileres por día <a class="btn sec chico" href="{{ url_for('reservas', crear=1, cliente=c.id) }}">+ Alquilar</a></h2>
+  {% if reservas %}
+  <div class="tabla-scroll"><table>
+    <thead><tr><th>Fecha</th><th>Horario</th><th>Espacio</th><th>Monto</th><th>Pago</th></tr></thead>
+    <tbody>
+    {% for r in reservas %}
+      <tr>
+        <td><b>{{ r.fecha|f }}</b></td>
+        <td>{{ r.hora_inicio.strftime('%H:%M') }} – {{ r.hora_fin.strftime('%H:%M') }}</td>
+        <td>{{ r.espacio.nombre }}{% if r.nota %}<small class="sub">{{ r.nota }}</small>{% endif %}</td>
+        <td>{{ r.total|soles if r.total else '—' }}</td>
+        <td>{% if r.estado != 'confirmada' %}<span class="etq no">Cancelada</span>{% elif r.pagado %}<span class="etq ok">Pagado</span>{% if r.metodo %}<small class="sub">{{ r.metodo }}</small>{% endif %}{% elif r.fecha < hoy %}<span class="etq no">Sin pagar</span>{% else %}<span class="etq gris">Pendiente</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="vacio">Todavía no ha alquilado espacios por día.</p>{% endif %}
+</section>
+
+{{ modal_cliente() }}
+{% include "_membresia_modal.html" %}
+{% endblock %}
+{% block scripts %}
+<script>const CLIENTE = {{ cliente_data|tojson }};</script>
+{% endblock %}

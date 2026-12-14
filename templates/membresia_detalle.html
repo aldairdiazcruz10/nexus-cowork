@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% from "_pago.html" import boton_pago %}
 {% block titulo %}{{ c.empresa.razon_social }}{% endblock %}
+{% block scripts %}
+<script>
+const PREF_EDITAR = {{ pref_editar|tojson }}, PREF_RENOVAR = {{ pref_renovar|tojson }};
+{% if abrir %}window.addEventListener('load', () => abrirMembresia({{ 'PREF_EDITAR' if abrir == 'editar' else 'PREF_RENOVAR' }}));{% endif %}
+</script>
+{% endblock %}
 {% block contenido %}
 {% set e = c.empresa %}
 <div class="cabecera">
@@ -13,8 +19,8 @@
     {% if not c.cancelado %}
       {% set ren = c.renovado %}
       {% if ren %}<a class="btn sec" href="{{ url_for('membresia_detalle', cid=ren.id) }}">Ver renovación →</a>
-      {% else %}<a class="btn" href="{{ url_for('membresia_form', renovar=c.id) }}">Renovar</a>{% endif %}
-      <a class="btn sec" href="{{ url_for('membresia_form', cid=c.id) }}">Editar</a>
+      {% else %}<button class="btn" onclick="abrirMembresia(PREF_RENOVAR)">Renovar</button>{% endif %}
+      <button class="btn sec" onclick="abrirMembresia(PREF_EDITAR)">Editar</button>
       <button class="btn peligro" onclick="dlgCancelar.showModal()">Cancelar membresía</button>
     {% else %}
       <form method="post" action="{{ url_for('membresia_reactivar', cid=c.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn sec">Reactivar</button></form>
@@ -55,10 +61,10 @@
   </section>
 
   <section class="bloque">
-    <h2>Empresa <button class="btn sec chico" onclick="dlgEmpresa.showModal()">Editar</button></h2>
+    <h2>Cliente <span class="acciones"><a class="btn sec chico" href="{{ url_for('cliente_ficha', cid=e.id) }}">Ver ficha</a><button class="btn sec chico" onclick="abrirCliente(PREF_EDITAR.cliente)">Editar</button></span></h2>
     <dl class="datos">
-      <dt>RUC</dt><dd>{{ e.ruc or '—' }}</dd>
-      <dt>Representante</dt><dd>{{ e.representante or '—' }}</dd>
+      <dt>{{ e.tipo_doc }}</dt><dd>{{ e.ruc or '—' }}</dd>
+      {% if e.es_empresa %}<dt>Representante</dt><dd>{{ e.representante or '—' }}</dd>{% endif %}
       <dt>Correo</dt><dd>{% if e.email %}<a href="mailto:{{ e.email }}">{{ e.email }}</a>{% else %}—{% endif %}</dd>
       <dt>Teléfono</dt><dd>{% if e.telefono %}<a href="tel:{{ e.telefono|replace(' ', '') }}">{{ e.telefono }}</a>{% else %}—{% endif %}</dd>
       <dt>Dirección SUNAT</dt><dd>{% if e.direccion_sunat == 'nexus' %}<span class="etq ok">Registrada en Nexus</span>{% else %}<span class="etq gris">Otra dirección</span>{% endif %}</dd>
@@ -104,26 +110,8 @@
 
 {% include "_pago.html" %}
 
-<dialog id="dlgEmpresa">
-  <form method="post" action="{{ url_for('empresa_guardar', eid=e.id) }}">
-    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-    <h2>Datos de la empresa</h2>
-    <div class="form-grid">
-      <div class="f ancho"><label>Razón social o nombre comercial</label><input name="razon_social" required maxlength="160" value="{{ e.razon_social }}"></div>
-      <div class="f"><label>RUC</label><input name="ruc" inputmode="numeric" maxlength="11" pattern="\d{11}" value="{{ e.ruc or '' }}"></div>
-      <div class="f"><label>Representante legal</label><input name="representante" maxlength="160" value="{{ e.representante or '' }}"></div>
-      <div class="f"><label>Correo</label><input type="email" name="email" maxlength="160" value="{{ e.email or '' }}"></div>
-      <div class="f"><label>Teléfono</label><input name="telefono" maxlength="40" value="{{ e.telefono or '' }}"></div>
-      <div class="f ancho"><label>Dirección fiscal (SUNAT)</label>
-        <div class="seg">
-          <label><input type="radio" name="direccion_sunat" value="nexus" {{ 'checked' if e.direccion_sunat == 'nexus' }}><span>Registrada en Nexus</span></label>
-          <label><input type="radio" name="direccion_sunat" value="otra" {{ 'checked' if e.direccion_sunat != 'nexus' }}><span>Otra dirección</span></label>
-        </div></div>
-      <div class="f ancho"><label>Notas</label><input name="notas" maxlength="500" value="{{ e.notas or '' }}"></div>
-    </div>
-    <div class="pie"><button type="button" class="btn sec" onclick="dlgEmpresa.close()">Cancelar</button><button class="btn">Guardar</button></div>
-  </form>
-</dialog>
+{% from "_clientes.html" import modal_cliente %}{{ modal_cliente() }}
+{% include "_membresia_modal.html" %}
 
 <dialog id="dlgCancelar">
   <form method="post" action="{{ url_for('membresia_cancelar', cid=c.id) }}">

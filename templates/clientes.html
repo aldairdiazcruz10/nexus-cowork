@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "_clientes.html" import modal_cliente %}
+{% block titulo %}Clientes{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div><h1>Clientes</h1><p>Empresas y personas que alquilan en Nexus: las fijas con membresía y las que vienen por día.</p></div>
+  <button class="btn" onclick="abrirCliente(null, c => location.href = '/clientes/' + c.id)">+ Nuevo cliente</button>
+</div>
+
+{% set fijos = clientes|selectattr('es_fijo')|list %}
+<div class="stats">
+  <div class="stat"><small>Clientes registrados</small><b>{{ clientes|length }}</b></div>
+  <div class="stat"><small>Empresas fijas</small><b>{{ fijos|length }}</b><span class="nota-kpi">con membresía vigente</span></div>
+  <div class="stat"><small>Clientes por día</small><b>{{ clientes|length - fijos|length }}</b><span class="nota-kpi">alquilan sin membresía</span></div>
+</div>
+
+<section class="bloque">
+  <div class="lista-top">
+    <div class="filtros" id="filtros">
+      <button class="chip activo" data-f="todos">Todos</button>
+      <button class="chip" data-f="fijo">Empresas fijas</button>
+      <button class="chip" data-f="diario">Por día</button>
+      <button class="chip" data-f="RUC">Con RUC</button>
+      <button class="chip" data-f="DNI">Con DNI</button>
+    </div>
+    <input type="search" class="buscar" id="buscar" placeholder="Buscar por nombre, DNI o RUC…" autofocus>
+  </div>
+  {% if clientes %}
+  <div class="tabla-scroll">
+  <table class="tabla-mem">
+    <thead><tr><th>Cliente</th><th>Documento</th><th>Contacto</th><th>Tipo</th><th>Visitas</th><th>Última visita</th></tr></thead>
+    <tbody>
+    {% for c in clientes %}
+      <tr class="fila-link" onclick="location.href='{{ url_for('cliente_ficha', cid=c.id) }}'"
+          data-fijo="{{ 1 if c.es_fijo else 0 }}" data-doc="{{ c.tipo_doc }}"
+          data-texto="{{ (c.razon_social ~ ' ' ~ (c.ruc or '') ~ ' ' ~ (c.representante or '') ~ ' ' ~ (c.email or '') ~ ' ' ~ (c.telefono or ''))|lower }}">
+        <td><div class="cli-fila"><span class="cp-av {{ 'fijo' if c.es_fijo }}">{{ c.iniciales }}</span>
+          <div><a class="emp" href="{{ url_for('cliente_ficha', cid=c.id) }}">{{ c.razon_social }}</a>{% if c.representante %}<small>{{ c.representante }}</small>{% endif %}</div></div></td>
+        <td><span class="doc-tag">{{ c.tipo_doc }}</span> {{ c.ruc or '—' }}</td>
+        <td>{{ c.telefono or '' }}{% if c.email %}<small>{{ c.email }}</small>{% endif %}{% if not c.telefono and not c.email %}<span class="muted">—</span>{% endif %}</td>
+        <td>{% if c.es_fijo %}<span class="etq am">Membresía</span><small>{{ c.membresias_vigentes|map(attribute='espacio.nombre')|join(', ') }}</small>{% else %}<span class="etq gris">Por día</span>{% endif %}</td>
+        <td>{{ visitas.get(c.id, 0) }}</td>
+        <td>{{ ultimas.get(c.id)|f if ultimas.get(c.id) else '—' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="vacio" id="sinResultados" hidden>No hay clientes con ese filtro.</p>
+  {% else %}
+    <p class="vacio">Aún no hay clientes. Se registran aquí, al crear una membresía o al alquilar un espacio en Reservas.</p>
+  {% endif %}
+</section>
+{{ modal_cliente() }}
+{% endblock %}
+{% block scripts %}
+<script>
+let filtro = 'todos';
+const filas = [...document.querySelectorAll('.tabla-mem tbody tr')];
+function aplicar() {
+  const t = buscar.value.trim().toLowerCase(); let n = 0;
+  filas.forEach(f => {
+    const ok = ({ todos: true, fijo: f.dataset.fijo === '1', diario: f.dataset.fijo === '0', RUC: f.dataset.doc === 'RUC', DNI: f.dataset.doc !== 'RUC' })[filtro]
+      && (!t || f.dataset.texto.includes(t));
+    f.hidden = !ok; if (ok) n++;
+  });
+  if (window.sinResultados) sinResultados.hidden = n > 0;
+}
+document.querySelectorAll('#filtros .chip').forEach(c => c.onclick = () => {
+  filtro = c.dataset.f; document.querySelectorAll('#filtros .chip').forEach(x => x.classList.toggle('activo', x === c)); aplicar();
+});
+buscar.addEventListener('input', aplicar);
+</script>
+{% endblock %}

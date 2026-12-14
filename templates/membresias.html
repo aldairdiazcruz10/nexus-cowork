@@ -5,7 +5,7 @@
   <div><h1>Membresías</h1><p>Oficinas y planes mensuales alquilados a empresas</p></div>
   <div class="acciones">
     <a class="btn sec" href="{{ url_for('membresias_pagos') }}">Pagos {{ hoy.year }}</a>
-    <a class="btn" href="{{ url_for('membresia_form') }}">+ Nueva membresía</a>
+    <button class="btn" onclick="abrirMembresia()">+ Nueva membresía</button>
   </div>
 </div>
 
@@ -57,7 +57,7 @@
             <span class="ofi-det">{% if c.estado == 'proximo' %}Desde {{ c.fecha_inicio|f }}{% elif c.cuotas_atrasadas %}Debe {{ c.deuda|soles }}{% else %}Hasta {{ c.fecha_fin|f }}{% endif %}</span>
           </a>
         {% else %}
-          <a class="ofi libre" href="{{ url_for('membresia_form', espacio=e.id) }}" title="Alquilar {{ e.nombre }}">
+          <a class="ofi libre" href="#" onclick="abrirMembresia({ espacio_id: {{ e.id }} }); return false" title="Alquilar {{ e.nombre }} por mes">
             <span class="ofi-n">{{ e|ofi_corta }}</span>
             <span class="ofi-emp">Libre</span>
             <span class="ofi-det">{{ e.capacidad }} {{ 'persona' if e.capacidad == 1 else 'personas' }} · alquilar →</span>
@@ -92,7 +92,7 @@
           data-texto="{{ (c.empresa.razon_social ~ ' ' ~ (c.empresa.ruc or '') ~ ' ' ~ c.espacio.nombre ~ ' ' ~ (c.empresa.representante or ''))|lower }}"
           onclick="location.href='{{ url_for('membresia_detalle', cid=c.id) }}'">
         <td><a class="emp" href="{{ url_for('membresia_detalle', cid=c.id) }}">{{ c.empresa.razon_social }}</a>
-          <small>{{ c.empresa.ruc or 'Sin RUC' }}{% if c.empresa.representante %} · {{ c.empresa.representante }}{% endif %}</small></td>
+          <small>{{ c.empresa.tipo_doc }} {{ c.empresa.ruc or '—' }}{% if c.empresa.representante %} · {{ c.empresa.representante }}{% endif %}</small></td>
         <td><b>{{ c.espacio.nombre }}</b><small>{{ c.espacio.tipo }} · {{ c.aforo }} {{ 'persona' if c.aforo == 1 else 'personas' }}</small></td>
         <td class="vig">
           <span>{{ c.fecha_inicio|f }} – {{ c.fecha_fin|f }}</span>
@@ -122,8 +122,9 @@
   </table>
   </div>
   <p class="vacio" id="sinResultados" hidden>No hay membresías con ese filtro.</p>
-  {% if not contratos %}<p class="vacio">Todavía no registras membresías. <a class="link-amarillo" href="{{ url_for('membresia_form') }}">Crea la primera</a>.</p>{% endif %}
+  {% if not contratos %}<p class="vacio">Todavía no registras membresías. <a class="link-amarillo" href="#" onclick="abrirMembresia(); return false">Crea la primera</a>.</p>{% endif %}
 </section>
+{% include "_membresia_modal.html" %}
 {% endblock %}
 
 {% block scripts %}
@@ -152,5 +153,6 @@ function filtrar(f) {
 document.querySelectorAll('#filtros .chip').forEach(c => c.onclick = () => filtrar(c.dataset.f));
 buscar.addEventListener('input', aplicar);
 aplicar();
+{% if pref %}window.addEventListener('load', () => abrirMembresia({{ pref|tojson }}));{% endif %}
 </script>
 {% endblock %}

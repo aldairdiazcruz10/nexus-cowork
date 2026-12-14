@@ -11,10 +11,17 @@
 </div>
 
 <div class="stats">
-  <div class="stat destacado"><small>Reservas hoy</small><b>{{ stats.reservas_hoy }}</b></div>
-  <div class="stat"><small>{{ 'Próximas reservas' if yo.es_admin else 'Mis próximas reservas' }}</small><b>{{ stats.proximas }}</b></div>
+  {% if yo.es_admin %}
+  <a class="stat destacado" href="{{ url_for('reservas_lista', ver='hoy') }}"><small>Ingresos de hoy</small><b>{{ stats.ingreso_hoy|soles }}</b>
+    <span class="nota-kpi">Alquileres {{ stats.ingreso_alquiler|soles }} · Membresías {{ stats.ingreso_membresia|soles }}</span></a>
+  <a class="stat {{ 'aviso-kpi' if stats.por_cobrar_hoy }}" href="{{ url_for('reservas_lista', ver='hoy') }}"><small>Por cobrar hoy</small><b>{{ stats.por_cobrar_hoy|soles }}</b><span class="nota-kpi">alquileres sin pagar</span></a>
+  <div class="stat"><small>Reservas hoy</small><b>{{ stats.reservas_hoy }}</b></div>
+  <div class="stat"><small>Oficinas libres hoy</small><b>{{ stats.oficinas_libres }}<span class="de"> / {{ stats.oficinas_total }}</span></b><span class="nota-kpi">para alquiler diario</span></div>
+  {% else %}
+  <div class="stat destacado"><small>Mis reservas hoy</small><b>{{ stats.reservas_hoy }}</b></div>
+  <div class="stat"><small>Mis próximas reservas</small><b>{{ stats.proximas }}</b></div>
   <div class="stat"><small>Espacios activos</small><b>{{ stats.espacios }}</b></div>
-  {% if yo.es_admin %}<div class="stat"><small>Usuarios activos</small><b>{{ stats.usuarios }}</b></div>{% endif %}
+  {% endif %}
 </div>
 
 {% if yo.es_admin %}{% set av = avisos_membresias() %}
@@ -37,7 +44,7 @@
           <td><b>{{ r.fecha.strftime('%d/%m') }}</b>{% if r.fecha == hoy %} <span class="etq am">Hoy</span>{% endif %}</td>
           <td>{{ r.hora_inicio.strftime('%H:%M') }} – {{ r.hora_fin.strftime('%H:%M') }}</td>
           <td>{{ r.espacio.nombre }}</td>
-          {% if yo.es_admin %}<td>{{ r.usuario.nombre }}</td>{% endif %}
+          {% if yo.es_admin %}<td>{{ r.quien }}</td>{% endif %}
         </tr>
       {% endfor %}
       </tbody>

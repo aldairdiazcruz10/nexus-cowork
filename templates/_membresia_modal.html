@@ -1,0 +1,116 @@
+{# Ventana para crear, editar o renovar una membresía. Se abre con abrirMembresia({...}) #}
+{% from "_clientes.html" import picker %}
+<dialog id="dlgMem" class="dlg-mem">
+  <form id="fMem" novalidate>
+    <div class="dlg-top"><h2 id="mTitulo">Nueva membresía</h2>
+      <button type="button" class="ico-btn" onclick="dlgMem.close()" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+
+    <div class="mem-sec">
+      <h3><span class="paso">1</span> Cliente</h3>
+      {{ picker('mCliente') }}
+    </div>
+
+    <div class="mem-sec">
+      <h3><span class="paso">2</span> Oficina y vigencia</h3>
+      <div class="form-grid g3">
+        <div class="f g-2"><label>Oficina o plan</label>
+          <select id="mEspacio">{% for e in mem_espacios() %}<option value="{{ e.id }}" data-cap="{{ e.capacidad }}">{{ e.nombre }}{% if e.nombre != e.tipo %} · {{ e.tipo }}{% endif %}</option>{% endfor %}</select></div>
+        <div class="f"><label>Aforo (personas)</label><input type="number" id="mAforo" min="1" value="1"></div>
+        <div class="f"><label>Inicio</label><input type="date" id="mIni" required></div>
+        <div class="f"><label>Plazo</label>
+          <select id="mPlazo">{% for p in PLAZOS %}<option value="{{ p }}">{{ p }} {{ 'mes' if p == 1 else 'meses' }}{% if p == 12 %} (1 año){% elif p == 24 %} (2 años){% endif %}</option>{% endfor %}</select></div>
+        <div class="f"><label>Fin <span class="calc" id="mFinAuto">automático</span></label><input type="date" id="mFin" required></div>
+      </div>
+    </div>
+
+    <div class="mem-sec">
+      <h3><span class="paso">3</span> Pago y beneficios</h3>
+      <div class="form-grid g3">
+        <div class="f"><label>Costo mensual (S/)</label><input type="number" id="mMonto" min="0" step="0.01" placeholder="0.00"></div>
+        <div class="f"><label>Día de pago</label><input type="number" id="mDia" min="1" max="31" value="1"></div>
+        <div class="f f-check"><label class="check-linea"><input type="checkbox" id="mDet"> Sujeto a detracción</label></div>
+        <div class="f"><label>Horas de sala / mes</label><input type="number" id="mHs" min="0" value="0"></div>
+        <div class="f"><label>Horas de oficina / mes</label><input type="number" id="mHo" min="0" value="0"></div>
+        <div class="f"><label>Impresiones / mes</label><input type="number" id="mImp" min="0" value="0"></div>
+        <div class="f ancho"><label>Notas</label><input id="mNotas" maxlength="500" placeholder="Ej.: incluye cochera, llave adicional…"></div>
+      </div>
+    </div>
+
+    <div class="mem-resumen-linea" id="mResumen"></div>
+    <div class="dlg-error" id="mError" hidden></div>
+    <div class="pie"><button type="button" class="btn sec" onclick="dlgMem.close()">Cancelar</button><button class="btn" id="mGuardar">Guardar membresía</button></div>
+  </form>
+</dialog>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const parse = s => { if (!s) return null; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const dmy = d => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  const sumarMeses = (d, n) => { const y = d.getFullYear() + Math.floor((d.getMonth() + n) / 12), m = (d.getMonth() + n) % 12; return new Date(y, m, Math.min(d.getDate(), new Date(y, m + 1, 0).getDate())); };
+  const soles = v => 'S/ ' + v.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let picker, editId = null, renuevaId = null, finManual = false, diaManual = false;
+
+  function calcFin() {
+    const i = parse($('mIni').value); if (!i) return;
+    const f = sumarMeses(i, +$('mPlazo').value); f.setDate(f.getDate() - 1);
+    $('mFin').value = ymd(f); finManual = false; $('mFinAuto').hidden = false;
+  }
+  function resumen() {
+    const i = parse($('mIni').value), f = parse($('mFin').value), m = parseFloat($('mMonto').value) || 0, dia = +$('mDia').value || 1;
+    const r = $('mResumen');
+    if (!i || !f || f <= i) { r.innerHTML = '<span class="muted">Revisa las fechas.</span>'; return; }
+    let n = 0; while (sumarMeses(i, n) <= f && n < 121) n++;
+    let v = new Date(i.getFullYear(), i.getMonth(), Math.min(dia, new Date(i.getFullYear(), i.getMonth() + 1, 0).getDate()));
+    if (v < i) v = i;  // la primera cuota se paga al empezar
+    r.innerHTML = `<span>${dmy(i)} – ${dmy(f)}</span><span><b>${n}</b> cuotas de <b>${m ? soles(m) : 'S/ —'}</b></span><span>Primer pago: <b>${dmy(v)}</b></span><span class="tot">Total: <b>${m ? soles(m * n) : '—'}</b></span>`;
+  }
+  $('mIni').addEventListener('change', () => {
+    if (!finManual) calcFin();
+    const i = parse($('mIni').value); if (i && !diaManual) $('mDia').value = i.getDate();  // como en el Excel: "16 de c/mes"
+    resumen();
+  });
+  $('mDia').addEventListener('input', () => { diaManual = true; });
+  $('mPlazo').addEventListener('change', () => { calcFin(); resumen(); });
+  $('mFin').addEventListener('change', () => { finManual = true; $('mFinAuto').hidden = true; resumen(); });
+  ['mMonto', 'mDia'].forEach(x => $(x).addEventListener('input', resumen));
+  $('mEspacio').addEventListener('change', e => { const cap = +e.target.selectedOptions[0].dataset.cap; if (cap > 1 && +$('mAforo').value <= 1) $('mAforo').value = cap; });
+
+  window.abrirMembresia = (p = {}) => {
+    picker = picker || new ClientePicker($('mCliente'));
+    editId = p.id || null; renuevaId = p.renueva_a_id || null;
+    $('mTitulo').textContent = p.titulo || 'Nueva membresía';
+    picker.poner(p.cliente || null);
+    const opt = [...$('mEspacio').options];
+    $('mEspacio').value = p.espacio_id && opt.some(o => +o.value === +p.espacio_id) ? p.espacio_id : opt[0]?.value;
+    $('mAforo').value = p.aforo || +($('mEspacio').selectedOptions[0]?.dataset.cap) || 1;
+    const hoy = new Date();
+    $('mIni').value = p.fecha_inicio || ymd(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()));
+    $('mPlazo').value = p.plazo_meses || 12;
+    if (p.fecha_fin) { $('mFin').value = p.fecha_fin; finManual = !!p.id; $('mFinAuto').hidden = finManual; } else calcFin();
+    diaManual = !!p.id;
+    $('mMonto').value = p.monto_mensual || ''; $('mDia').value = p.dia_pago || (parse($('mIni').value)?.getDate() ?? 1); $('mDet').checked = !!p.detraccion;
+    $('mHs').value = p.horas_sala || 0; $('mHo').value = p.horas_oficina || 0; $('mImp').value = p.impresiones || 0;
+    $('mNotas').value = p.notas || ''; $('mError').hidden = true;
+    resumen();
+    $('dlgMem').showModal();
+    setTimeout(() => (p.cliente ? $('mMonto') : $('mCliente').querySelector('.cp-input')).focus(), 40);
+  };
+
+  $('fMem').addEventListener('submit', async e => {
+    e.preventDefault();
+    const err = $('mError'); err.hidden = true;
+    const cli = picker.valor();
+    if (cli.error) { err.textContent = cli.error; err.hidden = false; return; }
+    const datos = { ...cli, espacio_id: +$('mEspacio').value, aforo: $('mAforo').value, fecha_inicio: $('mIni').value,
+      plazo_meses: $('mPlazo').value, fecha_fin: $('mFin').value, monto_mensual: $('mMonto').value, dia_pago: $('mDia').value,
+      detraccion: $('mDet').checked, horas_sala: $('mHs').value, horas_oficina: $('mHo').value, impresiones: $('mImp').value,
+      notas: $('mNotas').value, renueva_a_id: renuevaId };
+    const btn = $('mGuardar'); btn.disabled = true; btn.textContent = 'Guardando…';
+    try {
+      const j = await postJSON(editId ? `/api/membresias/${editId}` : '/api/membresias', datos);
+      location.href = j.url;
+    } catch (x) { err.textContent = x.message; err.hidden = false; btn.disabled = false; btn.textContent = 'Guardar membresía'; }
+  });
+})();
+</script>

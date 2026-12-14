@@ -25,7 +25,7 @@
       </div>
       <div class="acciones esp-admin">
       {% if yo.es_admin %}
-          <button class="btn-ico" title="Editar" aria-label="Editar {{ e.nombre }}" onclick='abrirEspacio({{ {"id":e.id,"nombre":e.nombre,"tipo":e.tipo,"capacidad":e.capacidad,"precio_hora":e.precio_hora|float,"modalidad":e.modalidad,"descripcion":e.descripcion or ""}|tojson }})'>
+          <button class="btn-ico" title="Editar" aria-label="Editar {{ e.nombre }}" onclick='abrirEspacio({{ {"id":e.id,"nombre":e.nombre,"tipo":e.tipo,"capacidad":e.capacidad,"precio_hora":e.precio_hora|float,"precio_dia":(e.precio_dia|float if e.precio_dia is not none else ""),"modalidad":e.modalidad,"descripcion":e.descripcion or ""}|tojson }})'>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
           <form method="post" action="{{ url_for('espacio_estado', eid=e.id) }}">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -40,11 +40,12 @@
     {% if e.descripcion %}<p class="esp-desc">{{ e.descripcion }}</p>{% endif %}
     <div class="esp-meta">
       <span title="Capacidad"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-5.5 6-5.5s6 2 6 5.5M16 4.5a3.5 3.5 0 0 1 0 7M21 20c0-3-1.7-5-4-5.4"/></svg>{{ e.capacidad }} {{ 'persona' if e.capacidad == 1 else 'personas' }}</span>
-      <span class="etq {{ 'am' if e.reservable else 'gris' }}">{{ {'hora':'Por hora','dia':'Por día','mes':'Mensual'}[e.modalidad] }}</span>
+      <span class="etq {{ 'am' if e.reservable else 'gris' }}">{{ 'Mes o día' if e.alquiler_diario else {'hora':'Por hora','dia':'Por día','mes':'Mensual'}[e.modalidad] }}</span>
     </div>
     <div class="esp-pie">
       <div class="precio">
-        {% if e.precio_txt %}{{ e.precio_txt }} <small>/ {{ e.unidad }}</small>{% else %}<small>Precio por definir</small>{% endif %}
+        {% if e.alquiler_diario %}{% if e.precio_dia %}{{ e.precio_dia|soles }} <small>/ día</small>{% else %}<small>Precio por día sin definir</small>{% endif %}
+        {% elif e.precio_txt %}{{ e.precio_txt }} <small>/ {{ e.unidad }}</small>{% else %}<small>Precio por definir</small>{% endif %}
       </div>
       <div class="acciones">
         {% if e.activo and e.reservable %}<a class="btn chico" href="{{ url_for('reservas', espacio=e.id, crear=1) }}">Reservar</a>
@@ -69,6 +70,7 @@
       <div class="f"><label>Capacidad</label><input type="number" min="1" name="capacidad" id="e_capacidad" value="1"></div>
       <div class="f"><label>Se cobra por</label><select name="modalidad" id="e_modalidad">{% for k, v in modalidades.items() %}<option value="{{ k }}">{{ v|capitalize }}</option>{% endfor %}</select></div>
       <div class="f"><label>Precio (S/) · 0 = por definir</label><input type="number" min="0" step="0.5" name="precio_hora" id="e_precio" value="0"></div>
+      <div class="f" id="e_pd_box"><label>Precio por día (alquiler diario) S/</label><input type="number" min="0" step="0.5" name="precio_dia" id="e_pd" placeholder="Opcional"></div>
       <div class="f ancho"><label>Descripción</label><input name="descripcion" id="e_desc" maxlength="255"></div>
     </div>
     <p class="ayuda">Los espacios por hora o por día se pueden reservar en el calendario. Los mensuales se muestran como planes.</p>
@@ -85,11 +87,14 @@ document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () =
     e.hidden = !(c.dataset.f === 'todos' || e.dataset.modo === c.dataset.f);
   });
 }));
+function verPd(){ e_pd_box.hidden = e_tipo.value !== 'Oficina privada'; }
+document.addEventListener('DOMContentLoaded', () => { if (window.e_tipo) e_tipo.addEventListener('change', verPd); });
 function abrirEspacio(e){
   e = e || {id:'',nombre:'',tipo:'Sala de reuniones',capacidad:1,precio_hora:0,modalidad:'hora',descripcion:''};
   document.getElementById('e_titulo').textContent = e.id ? 'Editar espacio' : 'Nuevo espacio';
   e_id.value=e.id; e_nombre.value=e.nombre; e_tipo.value=e.tipo; e_capacidad.value=e.capacidad;
-  e_precio.value=e.precio_hora; e_modalidad.value=e.modalidad; e_desc.value=e.descripcion;
+  e_precio.value=e.precio_hora; e_modalidad.value=e.modalidad; e_desc.value=e.descripcion; e_pd.value=e.precio_dia ?? '';
+  verPd();
   document.getElementById('dlgEspacio').showModal();
 }
 </script>

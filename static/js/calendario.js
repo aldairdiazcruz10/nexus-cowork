@@ -155,7 +155,10 @@
   function dibujarEspacios() {
     const c = $('#listaEspacios'); c.innerHTML = '';
     if (!CAL.espacios.length) { c.innerHTML = '<p class="cal-vacio">No hay espacios reservables.</p>'; return; }
+    let grupo = null;
     CAL.espacios.forEach(e => {
+      const g = e.modalidad === 'oficina' ? 'Oficinas (alquiler diario)' : 'Salas y zonas';
+      if (g !== grupo) { grupo = g; c.appendChild(el('div', 'esp-grupo', g)); }
       const l = el('label', 'esp-check');
       l.innerHTML = `<input type="checkbox" ${st.ocultos.has(e.id) ? '' : 'checked'}><span class="caja" style="--c:${e.color}"></span><span class="nom">${esc(e.nombre)}</span>`;
       l.querySelector('input').onchange = ev => { ev.target.checked ? st.ocultos.delete(e.id) : st.ocultos.add(e.id); persistir(); dibujarVista(); };
@@ -251,7 +254,8 @@
     d.innerHTML = corto
       ? `<div class="ev-l1"><b>${tit}</b>, ${aHora(a)}</div>`
       : `<div class="ev-l1"><b>${tit}</b></div><div class="ev-l2">${aHora(a)} – ${aHora(b)}</div><div class="ev-l2">${esc(e.espacio)}</div>`;
-    d.title = `${e.titulo} · ${e.espacio} · ${aHora(a)}–${aHora(b)}`;
+    if (CAL.esAdmin && e.pagado === false && (e.cliente_data || e.total)) d.classList.add('impago');
+    d.title = `${e.titulo} · ${e.espacio} · ${aHora(a)}–${aHora(b)}${CAL.esAdmin && e.pagado === false && (e.cliente_data || e.total) ? ' · sin pagar' : ''}`;
     d.tabIndex = 0;
     d.onkeydown = k => { if (k.key === 'Enter') abrirPop(e, d); };
     const futuro = e.editable && !esPasado(e.fecha, e.inicio);
@@ -404,11 +408,20 @@
     $('#popCuerpo').innerHTML = `
       <div class="pop-tit"><i style="background:${e.color}"></i><div><h3>${esc(e.espacio)}</h3>
         <p>${fechaLarga(d)} · ${e.inicio} – ${e.fin}</p></div></div>
-      ${e.cliente ? fila('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>', esc(e.cliente) + (e.propia ? ' <span class="pop-tag">Tú</span>' : '')) : fila('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 'Reservado por otro miembro')}
+      ${e.cliente ? fila('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>', (e.cliente_data ? `<a class="link-negro" href="/clientes/${e.cliente_data.id}">${esc(e.cliente)}</a>` : esc(e.cliente)) + (e.documento ? `<small class="sub">${esc(e.documento)}${e.cliente_data?.telefono ? ' · ' + esc(e.cliente_data.telefono) : ''}</small>` : '') + (e.propia ? ' <span class="pop-tag">Tú</span>' : '')) : fila('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 'Reservado por otro miembro')}
       ${fila('<path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6"/>', `${esc(e.tipo)}${esp ? ` · ${esp.capacidad} ${esp.capacidad === 1 ? 'persona' : 'personas'}` : ''}`)}
-      ${e.total ? fila('<path d="M12 3v18M16 7H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H8"/>', `Total: <b>S/ ${e.total.toFixed(2)}</b>`) : ''}
+      ${e.total ? fila('<path d="M12 3v18M16 7H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H8"/>', `Total: <b>S/ ${e.total.toFixed(2)}</b> ${CAL.esAdmin ? (e.pagado ? `<span class="etq ok">Pagado${e.metodo ? ' · ' + esc(e.metodo) : ''}</span>` : '<span class="etq no">Sin pagar</span>') : ''}`) : ''}
+      ${CAL.esAdmin && !e.pagado && (e.total || e.cliente_data) ? `<div class="pop-cobrar"><input type="number" id="popMonto" min="0" step="0.01" value="${(e.total || 0).toFixed(2)}" aria-label="Monto"><select id="popMetodo">${CAL.metodos.map(m => `<option>${esc(m)}</option>`).join('')}</select><button class="btn chico" id="popCobrar">Cobrar</button></div>` : ''}
       ${e.nota ? fila('<path d="M5 5h14M5 10h14M5 15h9"/>', esc(e.nota)) : ''}`;
     pop.hidden = false;
+    const bc = $('#popCobrar');
+    if (bc) bc.onclick = async () => {
+      bc.disabled = true;
+      try {
+        const j = await api(`/api/reservas/${e.id}`, { monto: $('#popMonto').value, pagado: true, metodo: $('#popMetodo').value });
+        Object.assign(e, j.reserva); cerrarPop(); dibujarVista(); toast(`Cobro registrado · S/ ${(+j.reserva.total).toFixed(2)}`);
+      } catch (err) { toast(err.message, true); bc.disabled = false; }
+    };
     // posición junto al bloque
     const r = ancla.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
     let x = r.right + 10; if (x + w > innerWidth - 12) x = r.left - w - 10; if (x < 12) x = Math.max(12, (innerWidth - w) / 2);
@@ -445,8 +458,15 @@
   opcionesHora($('#fFin'), H_INI * 60 + PASO, H_FIN * 60);
   const selEsp = $('#fEspacio');
   CAL.espacios.forEach(e => selEsp.appendChild(new Option(`${e.nombre} · ${e.capacidad} ${e.capacidad === 1 ? 'persona' : 'personas'}`, e.id)));
-  const selCli = $('#fCliente');
-  if (selCli) CAL.usuarios.forEach(u => selCli.appendChild(new Option(u.nombre + (u.id === CAL.yoId ? ' (yo)' : ''), u.id)));
+  const pickerEl = $('#rCliente');
+  const picker = pickerEl ? new ClientePicker(pickerEl) : null;
+  const fMonto = $('#fMonto'), fPagado = $('#fPagado'), fMetodo = $('#fMetodo');
+  let montoManual = false;
+  if (fMonto) {
+    fMonto.addEventListener('input', () => { montoManual = true; });
+    const sync = () => { fMetodo.disabled = !fPagado.checked; };
+    fPagado.addEventListener('change', sync); sync();
+  }
   $('#fFecha').min = ymd(hoy());
 
   function abrirDialogo(datos, cerrarCb) {
@@ -458,14 +478,19 @@
     const primero = CAL.espacios.find(e => !st.ocultos.has(e.id)) || CAL.espacios[0];
     selEsp.value = datos.espacio_id || CAL.espacioSel || primero.id;
     if (!selEsp.value) selEsp.value = CAL.espacios[0].id;
-    if (selCli) selCli.value = datos.usuario_id || CAL.yoId;
+    if (picker) picker.poner(datos.cliente_data || (editando ? null : CAL.clienteSel) || null);
+    if (fMonto) {
+      montoManual = editando && datos.monto != null;
+      fMonto.value = montoManual ? datos.monto : '';
+      fPagado.checked = !!datos.pagado; fMetodo.value = datos.metodo || fMetodo.options[0].value; fMetodo.disabled = !fPagado.checked;
+    }
     $('#fFecha').value = datos.fecha;
     $('#fIni').value = datos.inicio; $('#fFin').value = datos.fin;
     $('#fNota').value = datos.nota || '';
     $('#fError').hidden = true;
     actualizarPrecio();
     dlg.showModal();
-    setTimeout(() => selEsp.focus(), 30);
+    setTimeout(() => (picker && !picker.cliente && !editando ? pickerEl.querySelector('.cp-input') : selEsp).focus(), 30);
   }
   function cerrarDialogo() { dlg.close(); }
   dlg.addEventListener('close', () => { alCerrar?.(); alCerrar = null; });
@@ -481,9 +506,15 @@
     if (b <= a) { p.innerHTML = '<span class="aviso">La hora de fin debe ser posterior a la de inicio.</span>'; return; }
     const horas = (b - a) / 60;
     const dur = horas >= 1 ? `${+horas.toFixed(2)} h` : `${b - a} min`;
-    if (!e.precio) { p.innerHTML = `<i></i>${dur} · <span class="muted">Precio por definir</span>`; return; }
+    if (!e.precio) {
+      p.innerHTML = `<i></i>${dur} · <span class="muted">${fMonto ? 'Sin tarifa: escribe el monto a cobrar' : 'Precio por definir'}</span>`;
+      if (fMonto && !montoManual) fMonto.value = '';
+      return;
+    }
     const total = e.modalidad === 'hora' ? e.precio * horas : e.precio;
-    p.innerHTML = `<i></i>${dur} · <b>S/ ${total.toFixed(2)}</b> <span class="muted">(S/ ${e.precio.toFixed(2)} por ${e.modalidad === 'hora' ? 'hora' : 'día'})</span>`;
+    const unidad = e.modalidad === 'hora' ? 'hora' : 'día';
+    p.innerHTML = `<i></i>${dur} · <b>S/ ${total.toFixed(2)}</b> <span class="muted">(S/ ${e.precio.toFixed(2)} por ${unidad}${e.modalidad === 'oficina' ? ', alquiler diario' : ''})</span>`;
+    if (fMonto && !montoManual) fMonto.value = total.toFixed(2);
   }
   [selEsp, $('#fIni'), $('#fFin')].forEach(x => x.addEventListener('change', actualizarPrecio));
   $('#fIni').addEventListener('change', () => {
@@ -498,9 +529,19 @@
       espacio_id: +selEsp.value, fecha: $('#fFecha').value,
       hora_inicio: $('#fIni').value, hora_fin: $('#fFin').value, nota: $('#fNota').value,
     };
-    if (selCli) datos.usuario_id = +selCli.value;
     const err = $('#fError');
     if (!datos.fecha) { err.textContent = 'Elige una fecha.'; err.hidden = false; return; }
+    if (picker) {
+      const cli = picker.valor(false);
+      if (cli.error) { err.textContent = cli.error; err.hidden = false; return; }
+      Object.assign(datos, cli);
+      if (editando && !cli.cliente_id && !cli.cliente_nuevo) datos.cliente_id = null;
+      const esp = espacioPorId(datos.espacio_id);
+      if (!cli.cliente_id && !cli.cliente_nuevo && esp?.modalidad === 'oficina') {
+        err.textContent = 'Para alquilar una oficina por día, busca al cliente por DNI o RUC (o regístralo).'; err.hidden = false; return;
+      }
+    }
+    if (fMonto) { datos.monto = fMonto.value; datos.pagado = fPagado.checked; datos.metodo = fPagado.checked ? fMetodo.value : null; }
     const btn = $('#fGuardar'); btn.disabled = true; btn.textContent = 'Guardando…';
     try {
       const j = editando ? await api(`/api/reservas/${editando.id}`, datos) : await api('/api/reservas', datos);

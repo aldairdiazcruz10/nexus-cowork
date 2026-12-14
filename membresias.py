@@ -3,9 +3,10 @@ import calendar
 import re
 from datetime import date, datetime, timedelta
 
-from flask import render_template, request, redirect, url_for, flash, abort, g
+from flask import render_template, request, redirect, url_for, flash, abort, g, jsonify
 
 from app import app, db, Espacio, solo_admin
+from clientes import Empresa, obtener_cliente, cliente_json
 
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
          "septiembre", "octubre", "noviembre", "diciembre"]
@@ -37,19 +38,6 @@ app.jinja_env.filters["mes_corto"] = lambda d: MESES[d.month - 1][:3]
 
 
 # ================================================================ modelos
-class Empresa(db.Model):
-    __tablename__ = "empresas"
-    id = db.Column(db.Integer, primary_key=True)
-    razon_social = db.Column(db.String(160), nullable=False)
-    ruc = db.Column(db.String(11))
-    representante = db.Column(db.String(160))
-    email = db.Column(db.String(160))
-    telefono = db.Column(db.String(40))
-    direccion_sunat = db.Column(db.String(10), nullable=False, default="otra")  # nexus | otra
-    notas = db.Column(db.String(500))
-    creado = db.Column(db.DateTime, default=datetime.utcnow)
-
-
 class Contrato(db.Model):
     __tablename__ = "contratos"
     id = db.Column(db.Integer, primary_key=True)
@@ -174,9 +162,12 @@ def regenerar_cuotas(c):
             break
         ult = calendar.monthrange(ini.year, ini.month)[1]
         vence = date(ini.year, ini.month, min(c.dia_pago, ult))
-        if vence < ini:  # el día de pago ya pasó ese mes → vence el mes siguiente
-            sig = sumar_meses(date(ini.year, ini.month, 1), 1)
-            vence = date(sig.year, sig.month, min(c.dia_pago, calendar.monthrange(sig.year, sig.month)[1]))
+        if vence < ini:
+            if i == 0:  # primera cuota: se paga al empezar
+                vence = ini
+            else:       # el día de pago ya pasó ese mes → vence el mes siguiente
+                sig = sumar_meses(date(ini.year, ini.month, 1), 1)
+                vence = date(sig.year, sig.month, min(c.dia_pago, calendar.monthrange(sig.year, sig.month)[1]))
         periodos.append((ini, vence))
         i += 1
     existentes = {q.periodo: q for q in c.cuotas}
@@ -254,113 +245,105 @@ def membresias():
         "deudores": len({q.contrato.empresa_id for q in atrasadas}),
         "por_vencer": sum(1 for c in contratos if c.estado == "por_vencer" and not c.renovado),
     }
+    pref = None
+    if request.args.get("nueva"):
+        pref = {"espacio_id": request.args.get("espacio", type=int)}
+        cli = db.session.get(Empresa, request.args.get("cliente", type=int) or 0)
+        if cli:
+            pref["cliente"] = cliente_json(cli)
     return render_template("membresias.html", contratos=contratos, kpi=kpi, pisos=pisos,
-                           ocupacion=ocupacion, hoy=hoy)
+                           ocupacion=ocupacion, hoy=hoy, pref=pref)
 
 
-# ================================================================ crear / editar
-def _form_ctx(c=None, empresa=None, datos=None):
-    return dict(c=c, empresa=empresa, datos=datos or {}, empresas=Empresa.query.order_by(Empresa.razon_social).all(),
-                espacios=espacios_mensuales(), plazos=PLAZOS)
+# ================================================================ crear / editar (ventana emergente)
+def contrato_pref(c, renovar=False):
+    """Datos para precargar la ventana de membresía."""
+    d = {"id": None if renovar else c.id, "cliente": cliente_json(c.empresa), "espacio_id": c.espacio_id,
+         "aforo": c.aforo, "plazo_meses": c.plazo_meses, "monto_mensual": float(c.monto_mensual),
+         "detraccion": c.detraccion, "dia_pago": c.dia_pago, "horas_sala": c.horas_sala,
+         "horas_oficina": c.horas_oficina, "impresiones": c.impresiones, "notas": c.notas or "",
+         "fecha_inicio": c.fecha_inicio.isoformat(), "fecha_fin": c.fecha_fin.isoformat()}
+    if renovar:
+        ini = c.fecha_fin + timedelta(days=1)
+        d.update(fecha_inicio=ini.isoformat(), fecha_fin=fin_por_plazo(ini, c.plazo_meses).isoformat(),
+                 renueva_a_id=c.id, notas="", titulo="Renovar membresía")
+    else:
+        d["titulo"] = "Editar membresía"
+    return d
 
 
-@app.route("/membresias/nueva", methods=["GET", "POST"])
-@app.route("/membresias/<int:cid>/editar", methods=["GET", "POST"])
+def mem_espacios():
+    return [{"id": e.id, "nombre": e.nombre, "tipo": e.tipo, "capacidad": e.capacidad}
+            for e in espacios_mensuales()]
+
+
+app.jinja_env.globals.update(mem_espacios=mem_espacios, PLAZOS=PLAZOS)
+
+
+@app.route("/api/membresias", methods=["POST"])
+@app.route("/api/membresias/<int:cid>", methods=["POST"])
 @solo_admin
-def membresia_form(cid=None):
+def api_membresia_guardar(cid=None):
     c = db.session.get(Contrato, cid) if cid else None
     if cid and not c:
-        abort(404)
-    if request.method == "GET":
-        datos = {}
-        base = c
-        renovar = request.args.get("renovar", type=int)
-        if renovar:
-            base = db.session.get(Contrato, renovar) or abort(404)
-        if base:
-            datos = {k: getattr(base, k) for k in ("empresa_id", "espacio_id", "aforo", "plazo_meses", "monto_mensual",
-                                                     "detraccion", "dia_pago", "horas_sala", "horas_oficina",
-                                                     "impresiones", "notas", "fecha_inicio", "fecha_fin")}
-            if renovar:
-                datos["fecha_inicio"] = base.fecha_fin + timedelta(days=1)
-                datos["fecha_fin"] = fin_por_plazo(datos["fecha_inicio"], base.plazo_meses)
-                datos["renueva_a_id"] = base.id
-                datos["notas"] = ""
-        else:
-            datos = {"fecha_inicio": date.today(), "plazo_meses": 12, "dia_pago": 1, "aforo": 1,
-                     "empresa_id": request.args.get("empresa", type=int),
-                     "espacio_id": request.args.get("espacio", type=int)}
-            datos["fecha_fin"] = fin_por_plazo(datos["fecha_inicio"], 12)
-        return render_template("membresia_form.html", **_form_ctx(c, datos=datos))
-
-    f = request.form
-    errores = []
-    # ----- empresa
-    if f.get("empresa_id") == "nueva":
-        emp = Empresa()
-        db.session.add(emp)
-    else:
-        emp = db.session.get(Empresa, f.get("empresa_id", type=int) or 0)
-        if not emp:
-            errores.append("Elige una empresa o crea una nueva.")
-    if emp is not None and f.get("empresa_id") == "nueva":
-        emp.razon_social = f.get("razon_social", "").strip()[:160]
-        emp.ruc = re.sub(r"\D", "", f.get("ruc", ""))[:11] or None
-        emp.representante = f.get("representante", "").strip()[:160] or None
-        emp.email = f.get("email", "").strip()[:160] or None
-        emp.telefono = f.get("telefono", "").strip()[:40] or None
-        emp.direccion_sunat = "nexus" if f.get("direccion_sunat") == "nexus" else "otra"
-        if not emp.razon_social:
-            errores.append("Escribe el nombre de la empresa.")
-        if emp.ruc and len(emp.ruc) != 11:
-            errores.append("El RUC debe tener 11 dígitos.")
-    # ----- contrato
+        return {"error": "La membresía no existe."}, 404
+    d = request.get_json(silent=True) or {}
     try:
-        espacio = db.session.get(Espacio, int(f["espacio_id"]))
-        ini = datetime.strptime(f["fecha_inicio"], "%Y-%m-%d").date()
-        plazo = max(1, int(f.get("plazo_meses") or 1))
-        fin = datetime.strptime(f["fecha_fin"], "%Y-%m-%d").date() if f.get("fecha_fin") else fin_por_plazo(ini, plazo)
-        monto = float(f.get("monto_mensual") or 0)
-        dia = int(f.get("dia_pago") or 1)
-        aforo = max(1, int(f.get("aforo") or 1))
-        horas_sala = max(0, int(f.get("horas_sala") or 0))
-        horas_oficina = max(0, int(f.get("horas_oficina") or 0))
-        impresiones = max(0, int(f.get("impresiones") or 0))
+        espacio = db.session.get(Espacio, int(d["espacio_id"]))
+        ini = datetime.strptime(d["fecha_inicio"], "%Y-%m-%d").date()
+        plazo = max(1, int(d.get("plazo_meses") or 1))
+        fin = datetime.strptime(d["fecha_fin"], "%Y-%m-%d").date() if d.get("fecha_fin") else fin_por_plazo(ini, plazo)
+        monto = float(d.get("monto_mensual") or 0)
+        dia = int(d.get("dia_pago") or 1)
+        aforo = max(1, int(d.get("aforo") or 1))
+        horas_sala = max(0, int(d.get("horas_sala") or 0))
+        horas_oficina = max(0, int(d.get("horas_oficina") or 0))
+        impresiones = max(0, int(d.get("impresiones") or 0))
     except (KeyError, ValueError, TypeError):
-        errores.append("Revisa oficina, fechas y montos.")
-        espacio = None
-    if espacio is not None:
-        if fin <= ini:
-            errores.append("La fecha de fin debe ser posterior a la de inicio.")
-        if monto <= 0:
-            errores.append("Escribe el costo mensual.")
-        if not 1 <= dia <= 31:
-            errores.append("El día de pago debe estar entre 1 y 31.")
-        choque = None if errores else choque_oficina(espacio, ini, fin, excluir_id=c.id if c else None)
-        if choque:
-            errores.append(f"{espacio.nombre} ya está alquilada a {choque.empresa.razon_social} del "
-                           f"{choque.fecha_inicio:%d/%m/%Y} al {choque.fecha_fin:%d/%m/%Y}.")
-    if errores:
+        return {"error": "Revisa oficina, fechas y montos."}, 400
+    if not espacio:
+        return {"error": "Elige la oficina o plan."}, 400
+    if fin <= ini:
+        return {"error": "La fecha de fin debe ser posterior a la de inicio."}, 400
+    if monto <= 0:
+        return {"error": "Escribe el costo mensual."}, 400
+    if not 1 <= dia <= 31:
+        return {"error": "El día de pago debe estar entre 1 y 31."}, 400
+    choque = choque_oficina(espacio, ini, fin, excluir_id=c.id if c else None)
+    if choque:
+        return {"error": f"{espacio.nombre} ya está alquilada a {choque.empresa.razon_social} del "
+                         f"{choque.fecha_inicio:%d/%m/%Y} al {choque.fecha_fin:%d/%m/%Y}."}, 409
+    cliente, err = obtener_cliente(d)
+    if err:
         db.session.rollback()
-        for e in errores:
-            flash(e, "error")
-        return render_template("membresia_form.html", **_form_ctx(c, datos=f.to_dict())), 400
-
+        return {"error": err}, 400
     nuevo = c is None
     if nuevo:
-        c = Contrato()
+        c = Contrato(renueva_a_id=d.get("renueva_a_id") or None)
         db.session.add(c)
-        c.renueva_a_id = f.get("renueva_a_id", type=int)
-    c.empresa = emp
+    c.empresa = cliente
     c.espacio_id, c.aforo, c.fecha_inicio, c.fecha_fin, c.plazo_meses = espacio.id, aforo, ini, fin, plazo
-    c.monto_mensual, c.detraccion, c.dia_pago = monto, bool(f.get("detraccion")), dia
+    c.monto_mensual, c.detraccion, c.dia_pago = monto, bool(d.get("detraccion")), dia
     c.horas_sala, c.horas_oficina, c.impresiones = horas_sala, horas_oficina, impresiones
-    c.notas = f.get("notas", "").strip()[:500] or None
+    c.notas = (d.get("notas") or "").strip()[:500] or None
     db.session.flush()
     regenerar_cuotas(c)
     db.session.commit()
     flash("Membresía creada." if nuevo else "Membresía actualizada.", "ok")
-    return redirect(url_for("membresia_detalle", cid=c.id))
+    return {"url": url_for("membresia_detalle", cid=c.id)}
+
+
+# enlaces antiguos → abren la ventana correspondiente
+@app.route("/membresias/nueva")
+@solo_admin
+def membresia_form():
+    return redirect(url_for("membresias", nueva=1, espacio=request.args.get("espacio"), cliente=request.args.get("cliente")))
+
+
+@app.route("/membresias/<int:cid>/editar")
+@solo_admin
+def membresia_editar(cid):
+    return redirect(url_for("membresia_detalle", cid=cid, editar=1))
 
 
 # ================================================================ ficha
@@ -369,7 +352,9 @@ def membresia_form(cid=None):
 def membresia_detalle(cid):
     c = db.session.get(Contrato, cid) or abort(404)
     otros = [x for x in c.empresa.contratos if x.id != c.id]
-    return render_template("membresia_detalle.html", c=c, otros=otros, metodos=METODOS, hoy=date.today())
+    return render_template("membresia_detalle.html", c=c, otros=otros, metodos=METODOS, hoy=date.today(),
+                           pref_editar=contrato_pref(c), pref_renovar=contrato_pref(c, renovar=True),
+                           abrir=("editar" if request.args.get("editar") else "renovar" if request.args.get("renovar") else None))
 
 
 @app.route("/membresias/<int:cid>/cancelar", methods=["POST"])
@@ -403,29 +388,6 @@ def membresia_reactivar(cid):
         db.session.commit()
         flash("Membresía reactivada.", "ok")
     return redirect(url_for("membresia_detalle", cid=c.id))
-
-
-@app.route("/empresas/<int:eid>/guardar", methods=["POST"])
-@solo_admin
-def empresa_guardar(eid):
-    e = db.session.get(Empresa, eid) or abort(404)
-    f = request.form
-    nombre = f.get("razon_social", "").strip()
-    ruc = re.sub(r"\D", "", f.get("ruc", ""))
-    if not nombre:
-        flash("El nombre de la empresa es obligatorio.", "error")
-    elif ruc and len(ruc) != 11:
-        flash("El RUC debe tener 11 dígitos.", "error")
-    else:
-        e.razon_social, e.ruc = nombre[:160], ruc or None
-        e.representante = f.get("representante", "").strip()[:160] or None
-        e.email = f.get("email", "").strip()[:160] or None
-        e.telefono = f.get("telefono", "").strip()[:40] or None
-        e.direccion_sunat = "nexus" if f.get("direccion_sunat") == "nexus" else "otra"
-        e.notas = f.get("notas", "").strip()[:500] or None
-        db.session.commit()
-        flash("Datos de la empresa actualizados.", "ok")
-    return redirect(request.referrer or url_for("membresias"))
 
 
 # ================================================================ pagos

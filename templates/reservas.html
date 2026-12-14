@@ -2,36 +2,62 @@
 {% block titulo %}Reservas{% endblock %}
 {% block contenido %}
 <div class="cabecera">
-  <div><h1>Reservas</h1><p>{{ 'Todas las reservas del cowork.' if yo.es_admin else 'Tus reservas de espacios.' }}</p></div>
-  <div style="display:flex;gap:8px;align-items:center">
-  <a class="btn sec" href="{{ url_for('reservas') }}">Ver calendario</a>
-  <div class="tabs">
-    <a href="{{ url_for('reservas_lista', ver='proximas') }}" class="{{ 'activo' if filtro == 'proximas' }}">Próximas</a>
-    <a href="{{ url_for('reservas_lista', ver='todas') }}" class="{{ 'activo' if filtro != 'proximas' }}">Historial</a>
-  </div>
+  <div><h1>{{ 'Caja del día' if filtro == 'hoy' else 'Reservas' }}</h1>
+    <p>{% if filtro == 'hoy' %}Alquileres y cobros del {{ dia|f }}{% elif yo.es_admin %}Todas las reservas del cowork.{% else %}Tus reservas de espacios.{% endif %}</p></div>
+  <div class="acciones">
+    <a class="btn sec" href="{{ url_for('reservas') }}">Ver calendario</a>
+    <div class="tabs">
+      {% if yo.es_admin %}<a href="{{ url_for('reservas_lista', ver='hoy') }}" class="{{ 'activo' if filtro == 'hoy' }}">Caja del día</a>{% endif %}
+      <a href="{{ url_for('reservas_lista', ver='proximas') }}" class="{{ 'activo' if filtro == 'proximas' }}">Próximas</a>
+      <a href="{{ url_for('reservas_lista', ver='todas') }}" class="{{ 'activo' if filtro == 'todas' }}">Historial</a>
+    </div>
   </div>
 </div>
 
+{% if caja %}
+<div class="caja-top">
+  <div class="anio-sel">
+    <a class="ico-btn" href="{{ url_for('reservas_lista', ver='hoy', dia=(dia - timedelta(days=1)).isoformat()) }}" aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></a>
+    <input type="date" value="{{ dia.isoformat() }}" onchange="location.href='?ver=hoy&dia='+this.value" class="caja-fecha" aria-label="Elegir día">
+    <a class="ico-btn" href="{{ url_for('reservas_lista', ver='hoy', dia=(dia + timedelta(days=1)).isoformat()) }}" aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></a>
+  </div>
+  {% if dia != hoy %}<a class="btn sec chico" href="{{ url_for('reservas_lista', ver='hoy') }}">Ir a hoy</a>{% endif %}
+</div>
+<div class="stats">
+  <div class="stat destacado"><small>Total cobrado</small><b>{{ (caja.cobrado + caja.membresias)|soles }}</b><span class="nota-kpi">Alquileres {{ caja.cobrado|soles }} · Membresías {{ caja.membresias|soles }}</span></div>
+  <div class="stat {{ 'aviso-kpi' if caja.por_cobrar }}"><small>Por cobrar</small><b>{{ caja.por_cobrar|soles }}</b><span class="nota-kpi">alquileres sin pagar</span></div>
+  <div class="stat"><small>Alquileres</small><b>{{ reservas|length }}</b><span class="nota-kpi">reservas del día</span></div>
+  <div class="stat"><small>Por método</small>
+    {% if caja.por_metodo %}<div class="metodos">{% for m, v in caja.por_metodo %}<span><em>{{ m }}</em><b>{{ v|soles }}</b></span>{% endfor %}</div>
+    {% else %}<b class="muted" style="font-size:15px">Sin cobros</b>{% endif %}</div>
+</div>
+{% endif %}
 
 <section class="bloque">
-  <h2>{{ 'Próximas' if filtro == 'proximas' else 'Historial' }}</h2>
   {% if reservas %}
   <div class="tabla-scroll"><table>
-    <thead><tr><th>Fecha</th><th>Horario</th><th>Espacio</th>{% if yo.es_admin %}<th>Cliente</th>{% endif %}<th>Total</th><th>Estado</th><th></th></tr></thead>
+    <thead><tr>{% if filtro != 'hoy' %}<th>Fecha</th>{% endif %}<th>Horario</th><th>Espacio</th>{% if yo.es_admin %}<th>Cliente</th>{% endif %}<th>Monto</th><th>{{ 'Pago' if yo.es_admin else 'Estado' }}</th><th></th></tr></thead>
     <tbody>
     {% for r in reservas %}
-      <tr>
-        <td><b>{{ r.fecha.strftime('%d/%m/%Y') }}</b></td>
+      <tr class="{{ 'fila-atraso' if yo.es_admin and r.estado == 'confirmada' and not r.pagado and r.cliente_id and r.fecha < hoy }}">
+        {% if filtro != 'hoy' %}<td><b>{{ r.fecha.strftime('%d/%m/%Y') }}</b></td>{% endif %}
         <td>{{ r.hora_inicio.strftime('%H:%M') }} – {{ r.hora_fin.strftime('%H:%M') }}</td>
-        <td>{{ r.espacio.nombre }}{% if r.nota %}<div style="color:var(--gris);font-size:13px">{{ r.nota }}</div>{% endif %}</td>
-        {% if yo.es_admin %}<td>{{ r.usuario.nombre }}</td>{% endif %}
-        <td>{{ 'S/ %.2f'|format(r.total) if r.total else '—' }}</td>
-        <td>{% if r.estado == 'confirmada' %}<span class="etq ok">Confirmada</span>{% else %}<span class="etq no">Cancelada</span>{% endif %}</td>
+        <td>{{ r.espacio.nombre }}{% if r.nota %}<small class="sub">{{ r.nota }}</small>{% endif %}</td>
+        {% if yo.es_admin %}<td>{% if r.cliente %}<a class="link-negro" href="{{ url_for('cliente_ficha', cid=r.cliente_id) }}">{{ r.cliente.razon_social }}</a><small class="sub">{{ r.cliente.tipo_doc }} {{ r.cliente.ruc }}</small>{% else %}{{ r.usuario.nombre }}<small class="sub">Usuario del sistema</small>{% endif %}</td>{% endif %}
+        <td>{{ r.total|soles if r.total else '—' }}</td>
+        <td>
+          {% if r.estado != 'confirmada' %}<span class="etq no">Cancelada</span>
+          {% elif yo.es_admin %}
+            {% if r.pagado %}<span class="etq ok">Pagado</span>{% if r.metodo %}<small class="sub">{{ r.metodo }}</small>{% endif %}
+            {% elif r.cliente_id or r.total %}<button class="btn chico" onclick="cobrar(this)" data-id="{{ r.id }}" data-monto="{{ '%.2f'|format(r.total or 0) }}" data-quien="{{ r.quien }}" data-esp="{{ r.espacio.nombre }}">Cobrar</button>
+            {% else %}<span class="etq gris">Uso interno</span>{% endif %}
+          {% else %}<span class="etq ok">Confirmada</span>{% endif %}
+        </td>
         <td class="acciones">
           {% if r.estado == 'confirmada' and r.fecha >= hoy %}
           <form method="post" action="{{ url_for('reserva_cancelar', rid=r.id) }}" onsubmit="return confirm('¿Cancelar esta reserva?')">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-            <button class="btn peligro chico">Cancelar</button>
+            <button class="btn-ico" title="Cancelar reserva" aria-label="Cancelar reserva"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg></button>
           </form>
           {% endif %}
         </td>
@@ -40,7 +66,47 @@
     </tbody>
   </table></div>
   {% else %}
-    <p class="vacio">No hay reservas para mostrar.</p>
+    <p class="vacio">{% if filtro == 'hoy' %}No hay alquileres este día. <a class="link-amarillo" href="{{ url_for('reservas', vista='dia', fecha=dia.isoformat()) }}">Abrir el calendario</a>{% else %}No hay reservas para mostrar.{% endif %}</p>
+  {% endif %}
+  {% if caja and caja.cuotas %}
+    <h3 class="sub-h">Membresías cobradas este día</h3>
+    <table><tbody>
+    {% for q in caja.cuotas %}<tr><td><a class="link-negro" href="{{ url_for('membresia_detalle', cid=q.contrato_id) }}">{{ q.contrato.empresa.razon_social }}</a><small class="sub">{{ q.contrato.espacio.nombre }} · {{ q.periodo|mes }}</small></td><td>{{ (q.monto_pagado or q.monto)|soles }}</td><td><span class="etq ok">Pagado</span>{% if q.metodo %}<small class="sub">{{ q.metodo }}</small>{% endif %}</td></tr>{% endfor %}
+    </tbody></table>
   {% endif %}
 </section>
+
+{% if yo.es_admin %}
+<dialog id="dlgCobro" class="dlg-pago">
+  <form id="fCobro">
+    <h2>Cobrar alquiler</h2>
+    <p class="p-sub" id="cSub"></p>
+    <div class="form-grid">
+      <div class="f"><label>Monto (S/)</label><input type="number" id="cMonto" min="0" step="0.01" required></div>
+      <div class="f"><label>Método</label><select id="cMetodo">{% for m in metodos %}<option>{{ m }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="dlg-error" id="cError" hidden></div>
+    <div class="pie"><button type="button" class="btn sec" onclick="dlgCobro.close()">Cancelar</button><button class="btn">Marcar como pagado</button></div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if yo.es_admin %}
+<script>
+let cobroId = null;
+function cobrar(b) {
+  cobroId = b.dataset.id; cSub.textContent = `${b.dataset.quien} · ${b.dataset.esp}`;
+  cMonto.value = b.dataset.monto; cError.hidden = true; dlgCobro.showModal(); cMonto.select();
+}
+fCobro.addEventListener('submit', async e => {
+  e.preventDefault();
+  const r = await fetch(`/api/reservas/${cobroId}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': {{ csrf_token()|tojson }} },
+    body: JSON.stringify({ monto: cMonto.value, pagado: true, metodo: cMetodo.value }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { cError.textContent = j.error || 'No se pudo registrar el cobro.'; cError.hidden = false; return; }
+  location.reload();
+});
+</script>
+{% endif %}
 {% endblock %}
