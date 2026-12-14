@@ -38,17 +38,24 @@
   </a>
 </div>
 
-{% if pisos %}
 <section class="bloque">
   <h2>Mapa de oficinas
-    <span class="leyenda"><i class="l-libre"></i>Libre <i class="l-ocupada"></i>Ocupada <i class="l-vence"></i>Por vencer <i class="l-deuda"></i>Con deuda</span>
+    <span class="mapa-acc">
+      <span class="leyenda"><i class="l-libre"></i>Libre <i class="l-ocupada"></i>Ocupada <i class="l-vence"></i>Por vencer <i class="l-deuda"></i>Con deuda</span>
+      <button class="btn sec chico" onclick="abrirOficina()">+ Oficina</button>
+    </span>
   </h2>
+  {% if not pisos %}<p class="vacio">Aún no hay oficinas. <a class="link-amarillo" href="#" onclick="abrirOficina(); return false">Agrega la primera</a>.</p>{% endif %}
   {% for piso, ofis in pisos.items() %}
   <div class="piso">
     <div class="piso-nom">{{ piso }}</div>
     <div class="ofis">
       {% for e in ofis %}
         {% set c = ocupacion.get(e.id) %}
+        <div class="ofi-wrap">
+        <button class="ofi-edit" title="Editar {{ e.nombre }}" aria-label="Editar {{ e.nombre }}"
+          onclick='abrirOficina({{ {"id": e.id, "nombre": e.nombre, "capacidad": e.capacidad, "precio_dia": (e.precio_dia|float if e.precio_dia is not none else ""), "precio_mes": (e.precio_hora|float if e.precio_hora else ""), "descripcion": e.descripcion or "", "ocupada": c is not none}|tojson }})'>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
         {% if c %}
           {% set clase = 'deuda' if c.cuotas_atrasadas else ('vence' if c.estado == 'por_vencer' else ('proximo' if c.estado == 'proximo' else 'ocupada')) %}
           <a class="ofi {{ clase }}" href="{{ url_for('membresia_detalle', cid=c.id) }}" title="{{ c.empresa.razon_social }} · hasta {{ c.fecha_fin|f }}">
@@ -60,15 +67,23 @@
           <a class="ofi libre" href="#" onclick="abrirMembresia({ espacio_id: {{ e.id }} }); return false" title="Alquilar {{ e.nombre }} por mes">
             <span class="ofi-n">{{ e|ofi_corta }}</span>
             <span class="ofi-emp">Libre</span>
-            <span class="ofi-det">{{ e.capacidad }} {{ 'persona' if e.capacidad == 1 else 'personas' }} · alquilar →</span>
+            <span class="ofi-det">{{ e.capacidad }} {{ 'persona' if e.capacidad == 1 else 'personas' }}{% if e.precio_dia %} · {{ e.precio_dia|soles }}/día{% endif %}</span>
           </a>
         {% endif %}
+        </div>
       {% endfor %}
+      <button class="ofi nueva" onclick="abrirOficina({ nombre: '{{ siguiente_oficina(ofis) }}' })" title="Agregar oficina en {{ piso }}">
+        <span class="ofi-n">+</span><span class="ofi-det">Agregar oficina</span></button>
     </div>
   </div>
   {% endfor %}
+  {% if inactivas %}
+  <details class="inactivas"><summary>{{ inactivas|length }} {{ 'oficina desactivada' if inactivas|length == 1 else 'oficinas desactivadas' }}</summary>
+    <div class="ofis">{% for e in inactivas %}
+      <button class="ofi libre inactiva" onclick="estadoOficina({{ e.id }}, '{{ e.nombre }}', false)"><span class="ofi-n">{{ e|ofi_corta }}</span><span class="ofi-det">Desactivada · activar</span></button>
+    {% endfor %}</div></details>
+  {% endif %}
 </section>
-{% endif %}
 
 <section class="bloque" id="listado">
   <div class="lista-top">
@@ -125,6 +140,27 @@
   {% if not contratos %}<p class="vacio">Todavía no registras membresías. <a class="link-amarillo" href="#" onclick="abrirMembresia(); return false">Crea la primera</a>.</p>{% endif %}
 </section>
 {% include "_membresia_modal.html" %}
+
+<dialog id="dlgOfi" class="dlg-ofi">
+  <form id="fOfi" novalidate>
+    <div class="dlg-top"><h2 id="oTit">Nueva oficina</h2>
+      <button type="button" class="ico-btn" onclick="dlgOfi.close()" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="form-grid">
+      <div class="f"><label>Número o nombre</label><input id="oNom" maxlength="120" placeholder="Ej.: 206" required></div>
+      <div class="f"><label>Aforo (personas)</label><input id="oCap" type="number" min="1" value="4"></div>
+      <div class="f"><label>Precio por día (S/)</label><input id="oDia" type="number" min="0" step="0.5" placeholder="Alquiler diario"></div>
+      <div class="f"><label>Precio mensual de referencia (S/)</label><input id="oMes" type="number" min="0" step="0.5" placeholder="Opcional"></div>
+      <div class="f ancho"><label>Descripción</label><input id="oDesc" maxlength="255" placeholder="Ej.: con ventana, aire acondicionado"></div>
+    </div>
+    <p class="ayuda">El piso se toma del número: la 206 va al Piso 2, la 501 al Piso 5.</p>
+    <div class="dlg-error" id="oErr" hidden></div>
+    <div class="pie">
+      <button type="button" class="btn peligro" id="oDesact" hidden>Desactivar</button>
+      <span style="flex:1"></span>
+      <button type="button" class="btn sec" onclick="dlgOfi.close()">Cancelar</button><button class="btn" id="oGuardar">Guardar</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
@@ -154,5 +190,27 @@ document.querySelectorAll('#filtros .chip').forEach(c => c.onclick = () => filtr
 buscar.addEventListener('input', aplicar);
 aplicar();
 {% if pref %}window.addEventListener('load', () => abrirMembresia({{ pref|tojson }}));{% endif %}
+let ofiId = null;
+function abrirOficina(o = {}) {
+  ofiId = o.id || null;
+  oTit.textContent = ofiId ? `Editar ${o.nombre}` : 'Nueva oficina';
+  oNom.value = (o.nombre || '').replace(/^Oficina\s+/, ''); oCap.value = o.capacidad || 4;
+  oDia.value = o.precio_dia ?? ''; oMes.value = o.precio_mes ?? ''; oDesc.value = o.descripcion || '';
+  oErr.hidden = true; oDesact.hidden = !ofiId;
+  oDesact.onclick = () => estadoOficina(ofiId, o.nombre, true, o.ocupada);
+  dlgOfi.showModal(); setTimeout(() => (ofiId ? oCap : oNom).focus(), 30);
+}
+async function estadoOficina(id, nombre, activa, ocupada) {
+  if (activa && !confirm(`¿Desactivar ${nombre}? Dejará de aparecer en el mapa y en reservas. Podrás activarla de nuevo.`)) return;
+  try { await postJSON(`/api/oficinas/${id}/estado`, {}); location.reload(); }
+  catch (e) { if (window.dlgOfi?.open) { oErr.textContent = e.message; oErr.hidden = false; } else alert(e.message); }
+}
+fOfi.addEventListener('submit', async e => {
+  e.preventDefault(); oGuardar.disabled = true;
+  try {
+    await postJSON(ofiId ? `/api/oficinas/${ofiId}` : '/api/oficinas', { nombre: oNom.value, capacidad: oCap.value, precio_dia: oDia.value, precio_mes: oMes.value, descripcion: oDesc.value });
+    location.reload();
+  } catch (x) { oErr.textContent = x.message; oErr.hidden = false; oGuardar.disabled = false; }
+});
 </script>
 {% endblock %}

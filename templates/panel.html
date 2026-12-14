@@ -12,9 +12,9 @@
 
 <div class="stats">
   {% if yo.es_admin %}
-  <a class="stat destacado" href="{{ url_for('reservas_lista', ver='hoy') }}"><small>Ingresos de hoy</small><b>{{ stats.ingreso_hoy|soles }}</b>
-    <span class="nota-kpi">Alquileres {{ stats.ingreso_alquiler|soles }} · Membresías {{ stats.ingreso_membresia|soles }}</span></a>
-  <a class="stat {{ 'aviso-kpi' if stats.por_cobrar_hoy }}" href="{{ url_for('reservas_lista', ver='hoy') }}"><small>Por cobrar hoy</small><b>{{ stats.por_cobrar_hoy|soles }}</b><span class="nota-kpi">alquileres sin pagar</span></a>
+  <a class="stat destacado" href="{{ url_for('caja') }}"><small>Ingresos de hoy</small><b>{{ stats.ingreso_hoy|soles }}</b>
+    <span class="nota-kpi">Alquileres {{ stats.ingreso_alquiler|soles }} · Membresías {{ stats.ingreso_membresia|soles }} · Tienda {{ stats.ingreso_tienda|soles }}</span></a>
+  <a class="stat {{ 'aviso-kpi' if stats.por_cobrar_hoy }}" href="{{ url_for('caja') }}"><small>Por cobrar hoy</small><b>{{ stats.por_cobrar_hoy|soles }}</b><span class="nota-kpi">alquileres sin pagar</span></a>
   <div class="stat"><small>Reservas hoy</small><b>{{ stats.reservas_hoy }}</b></div>
   <div class="stat"><small>Oficinas libres hoy</small><b>{{ stats.oficinas_libres }}<span class="de"> / {{ stats.oficinas_total }}</span></b><span class="nota-kpi">para alquiler diario</span></div>
   {% else %}
@@ -25,9 +25,11 @@
 </div>
 
 {% if yo.es_admin %}{% set av = avisos_membresias() %}
-{% if av.atrasadas or av.por_vencer %}
+{% set sb = stock_bajo() %}
+{% if av.atrasadas or av.por_vencer or sb %}
 <div class="avisos">
   {% if av.atrasadas %}<a class="aviso-card rojo" href="{{ url_for('membresias') }}#listado"><b>{{ av.atrasadas }} {{ 'pago atrasado' if av.atrasadas == 1 else 'pagos atrasados' }}</b><span>{{ av.deuda|soles }} por cobrar en membresías</span><em>Ver →</em></a>{% endif %}
+  {% if sb %}<a class="aviso-card ambar" href="{{ url_for('tienda') }}"><b>{{ sb|length }} {{ 'producto con stock bajo' if sb|length == 1 else 'productos con stock bajo' }}</b><span>{{ sb[:3]|map(attribute='nombre')|join(', ') }}{% if sb|length > 3 %}…{% endif %}</span><em>Reponer →</em></a>{% endif %}
   {% if av.por_vencer %}<a class="aviso-card ambar" href="{{ url_for('membresias') }}#listado"><b>{{ av.por_vencer }} {{ 'membresía por vencer' if av.por_vencer == 1 else 'membresías por vencer' }}</b><span>en los próximos 30 días, sin renovar</span><em>Ver →</em></a>{% endif %}
 </div>
 {% endif %}{% endif %}

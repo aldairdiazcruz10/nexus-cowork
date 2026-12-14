@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% block titulo %}Tienda{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div><h1>Tienda y bodega</h1><p>Productos que vendes en el cowork: bebidas, snacks, impresiones… y su stock.</p></div>
+  <div class="acciones">
+    <button class="btn sec" onclick="abrirStock()">Reponer stock</button>
+    <button class="btn sec" onclick="abrirProducto()">+ Producto</button>
+    <button class="btn" onclick="abrirVenta()">Nueva venta</button>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat destacado"><small>Ventas de hoy</small><b>{{ kpi.hoy|soles }}</b><span class="nota-kpi">{{ kpi.hoy_n }} {{ 'venta' if kpi.hoy_n == 1 else 'ventas' }}</span></div>
+  <div class="stat"><small>Ventas de {{ hoy|mes }}</small><b>{{ kpi.mes|soles }}</b>{% if top %}<span class="nota-kpi">Más vendido: {{ top[0][0] }} ({{ top[0][1] }})</span>{% endif %}</div>
+  <div class="stat {{ 'aviso-kpi' if kpi.bajo }}"><small>Stock bajo o agotado</small><b>{{ kpi.bajo }}</b><span class="nota-kpi">{{ 'productos por reponer' if kpi.bajo else 'todo en orden' }}</span></div>
+  <div class="stat"><small>Valor del inventario</small><b>{{ kpi.inventario|soles }}</b><span class="nota-kpi">a precio de costo</span></div>
+</div>
+
+<div class="tabs tabs-pag">
+  <a href="{{ url_for('tienda') }}" class="{{ 'activo' if ver == 'productos' }}">Productos</a>
+  <a href="{{ url_for('tienda', ver='ventas') }}" class="{{ 'activo' if ver == 'ventas' }}">Ventas</a>
+  <a href="{{ url_for('tienda', ver='movimientos') }}" class="{{ 'activo' if ver == 'movimientos' }}">Entradas y salidas de stock</a>
+</div>
+
+{% if ver == 'productos' %}
+<section class="bloque">
+  {% if productos %}
+  <div class="tabla-scroll"><table>
+    <thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Costo</th><th>Stock</th><th></th></tr></thead>
+    <tbody>
+    {% for p in productos %}
+      <tr class="{{ 'inactivo-fila' if not p.activo }}">
+        <td><b>{{ p.nombre }}</b>{% if not p.activo %} <span class="etq gris">Inactivo</span>{% endif %}</td>
+        <td>{{ p.categoria }}</td>
+        <td>{{ p.precio|soles }}</td>
+        <td>{{ p.costo|soles if p.costo is not none else '—' }}{% if p.costo %}<small class="sub">Gana {{ (p.precio - p.costo)|soles }}</small>{% endif %}</td>
+        <td>
+          {% if p.nivel == 'servicio' %}<span class="etq gris">No lleva stock</span>
+          {% else %}<span class="stock-n {{ p.nivel }}">{{ p.stock }}</span>
+            {% if p.nivel == 'agotado' %}<span class="etq no">Agotado</span>{% elif p.nivel == 'bajo' %}<span class="etq am">Bajo</span>{% endif %}
+            <small class="sub">Mínimo {{ p.stock_minimo }}</small>{% endif %}
+        </td>
+        <td class="acciones">
+          {% if p.controla_stock and p.activo %}<button class="btn chico" onclick='abrirStock({{ p.id }})'>+ Stock</button>{% endif %}
+          <button class="btn-ico" title="Editar" aria-label="Editar {{ p.nombre }}" onclick='abrirProducto({{ {"id": p.id, "nombre": p.nombre, "categoria": p.categoria, "precio": p.precio|float, "costo": (p.costo|float if p.costo is not none else ""), "controla_stock": p.controla_stock, "stock_minimo": p.stock_minimo, "activo": p.activo}|tojson }})'>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="vacio-grande">
+    <b>Todavía no tienes productos</b>
+    <p>Agrega lo que vendes: por ejemplo "Agua San Luis 625 ml", "Galletas Oreo" o "Impresión B/N" (las impresiones no llevan stock).</p>
+    <button class="btn" onclick="abrirProducto()">+ Agregar el primer producto</button>
+  </div>
+  {% endif %}
+</section>
+
+{% elif ver == 'ventas' %}
+<section class="bloque">
+  {% if ventas %}
+  <div class="tabla-scroll"><table>
+    <thead><tr><th>Fecha</th><th>Productos</th><th>Método</th><th>Total</th><th></th></tr></thead>
+    <tbody>
+    {% for v in ventas %}
+      <tr class="{{ 'inactivo-fila' if v.anulada }}">
+        <td><b>{{ v.fecha|f }}</b><small class="sub">{{ v.creado.strftime('%H:%M') if v.creado }}</small></td>
+        <td>{{ v.resumen }}{% if v.nota %}<small class="sub">{{ v.nota }}</small>{% endif %}</td>
+        <td>{{ v.metodo or '—' }}</td>
+        <td><b>{{ v.total|soles }}</b>{% if v.anulada %} <span class="etq no">Anulada</span>{% endif %}</td>
+        <td class="acciones">{% if not v.anulada %}<button class="btn-ico" title="Anular venta" aria-label="Anular venta" onclick="anularVenta({{ v.id }}, '{{ v.total|soles }}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg></button>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="vacio">Aún no hay ventas.</p>{% endif %}
+</section>
+
+{% else %}
+<section class="bloque">
+  {% if movs %}
+  <div class="tabla-scroll"><table>
+    <thead><tr><th>Fecha</th><th>Producto</th><th>Movimiento</th><th>Cantidad</th><th>Detalle</th></tr></thead>
+    <tbody>
+    {% for m in movs %}
+      <tr>
+        <td><b>{{ m.fecha|f }}</b><small class="sub">{{ m.creado.strftime('%H:%M') if m.creado }}</small></td>
+        <td>{{ m.producto.nombre }}</td>
+        <td>{% set tm = {'entrada': ('Entrada', 'ok'), 'venta': ('Venta', 'gris'), 'anulacion': ('Devuelto por anulación', 'azul'), 'ajuste': ('Ajuste', 'am')}[m.tipo] %}<span class="etq {{ tm[1] }}">{{ tm[0] }}</span></td>
+        <td><b class="{{ 'mas' if m.cantidad > 0 else 'menos' }}">{{ '+' if m.cantidad > 0 }}{{ m.cantidad }}</b></td>
+        <td>{% if m.costo_unit %}{{ m.costo_unit|soles }} c/u · {% endif %}{{ m.nota or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="vacio">Sin movimientos todavía.</p>{% endif %}
+</section>
+{% endif %}
+
+{% include "_venta_modal.html" %}
+
+<dialog id="dlgProd" class="dlg-prod">
+  <form id="fProd" novalidate>
+    <div class="dlg-top"><h2 id="pTit">Nuevo producto</h2>
+      <button type="button" class="ico-btn" onclick="dlgProd.close()" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="form-grid">
+      <div class="f ancho"><label>Nombre</label><input id="pNom" maxlength="120" placeholder="Ej.: Agua San Luis 625 ml" required></div>
+      <div class="f"><label>Categoría</label><select id="pCat">{% for c in CATEGORIAS_TIENDA %}<option>{{ c }}</option>{% endfor %}</select></div>
+      <div class="f"><label>Precio de venta (S/)</label><input id="pPrecio" type="number" min="0" step="0.1" required></div>
+      <div class="f"><label>Costo de compra (S/)</label><input id="pCosto" type="number" min="0" step="0.01" placeholder="Opcional"></div>
+      <div class="f f-check"><label class="check-linea"><input type="checkbox" id="pStock" checked> Lleva stock</label></div>
+      <div class="f solo-stock" id="pIniBox"><label>Stock inicial</label><input id="pIni" type="number" min="0" value="0"></div>
+      <div class="f solo-stock"><label>Avisar cuando queden</label><input id="pMin" type="number" min="0" value="5"></div>
+    </div>
+    <p class="ayuda">Desmarca "Lleva stock" para servicios como impresiones o copias.</p>
+    <div class="dlg-error" id="pErr" hidden></div>
+    <div class="pie">
+      <button type="button" class="btn peligro" id="pDesact" hidden></button><span style="flex:1"></span>
+      <button type="button" class="btn sec" onclick="dlgProd.close()">Cancelar</button><button class="btn" id="pGuardar">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgStock" class="dlg-prod">
+  <form id="fStock" novalidate>
+    <div class="dlg-top"><h2>Reponer stock</h2>
+      <button type="button" class="ico-btn" onclick="dlgStock.close()" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="seg" id="sTipo">
+      <label><input type="radio" name="s_tipo" value="entrada" checked><span>Entrada (compré mercadería)</span></label>
+      <label><input type="radio" name="s_tipo" value="ajuste"><span>Ajuste (merma o conteo)</span></label>
+    </div>
+    <div class="form-grid" style="margin-top:12px">
+      <div class="f ancho"><label>Producto</label><select id="sProd">{% for p in productos if p.controla_stock and p.activo %}<option value="{{ p.id }}" data-costo="{{ p.costo or '' }}" data-stock="{{ p.stock }}">{{ p.nombre }} · hay {{ p.stock }}</option>{% endfor %}</select></div>
+      <div class="f"><label id="sLblCant">Cantidad que entra</label><input id="sCant" type="number" step="1" required></div>
+      <div class="f s-entrada"><label>Costo por unidad (S/)</label><input id="sCosto" type="number" min="0" step="0.01" placeholder="Opcional"></div>
+      <div class="f ancho s-entrada"><label class="check-linea"><input type="checkbox" id="sCaja"> Lo pagué con dinero de caja chica <span class="muted" id="sTotal"></span></label></div>
+      <div class="f s-caja" hidden><label>Pagado con</label><select id="sMetodo">{% for m in metodos_pago %}<option>{{ m }}</option>{% endfor %}</select></div>
+      <div class="f ancho"><label>Nota</label><input id="sNota" maxlength="255" placeholder="Ej.: compra en Makro, 2 vencidos…"></div>
+    </div>
+    <p class="ayuda" id="sAyuda"></p>
+    <div class="dlg-error" id="sErr" hidden></div>
+    <div class="pie"><button type="button" class="btn sec" onclick="dlgStock.close()">Cancelar</button><button class="btn" id="sGuardar">Guardar</button></div>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let prodId = null;
+const solesTxt = v => 'S/ ' + (+v || 0).toFixed(2);
+function abrirProducto(p = {}) {
+  prodId = p.id || null;
+  pTit.textContent = prodId ? 'Editar producto' : 'Nuevo producto';
+  pNom.value = p.nombre || ''; pCat.value = p.categoria || 'Bebidas'; pPrecio.value = p.precio || ''; pCosto.value = p.costo ?? '';
+  pStock.checked = p.controla_stock ?? true; pMin.value = p.stock_minimo ?? 5; pIni.value = 0;
+  pIniBox.hidden = !!prodId; verStock(); pErr.hidden = true;
+  pDesact.hidden = !prodId; pDesact.textContent = p.activo === false ? 'Activar' : 'Desactivar';
+  pDesact.className = p.activo === false ? 'btn sec' : 'btn peligro';
+  dlgProd.showModal(); setTimeout(() => pNom.focus(), 30);
+}
+function verStock() { document.querySelectorAll('#dlgProd .solo-stock').forEach(x => x.hidden = !pStock.checked || (x === pIniBox && !!prodId)); }
+pStock.addEventListener('change', verStock);
+pCat.addEventListener('change', () => { if (pCat.value === 'Impresiones y copias' && !prodId) { pStock.checked = false; verStock(); } });
+pDesact.onclick = async () => { try { await postJSON(`/api/productos/${prodId}/estado`, {}); location.reload(); } catch (e) { pErr.textContent = e.message; pErr.hidden = false; } };
+fProd.addEventListener('submit', async e => {
+  e.preventDefault(); pGuardar.disabled = true;
+  try {
+    await postJSON(prodId ? `/api/productos/${prodId}` : '/api/productos', { nombre: pNom.value, categoria: pCat.value, precio: pPrecio.value,
+      costo: pCosto.value, controla_stock: pStock.checked, stock_minimo: pMin.value, stock_inicial: pIni.value });
+    location.reload();
+  } catch (x) { pErr.textContent = x.message; pErr.hidden = false; pGuardar.disabled = false; }
+});
+
+function tipoStock() { return document.querySelector('#sTipo input:checked').value; }
+function verTipo() {
+  const ent = tipoStock() === 'entrada';
+  sLblCant.textContent = ent ? 'Cantidad que entra' : 'Sumar o restar (ej.: -2)';
+  sCant.min = ent ? 1 : '';
+  document.querySelectorAll('#dlgStock .s-entrada').forEach(x => x.hidden = !ent);
+  document.querySelectorAll('#dlgStock .s-caja').forEach(x => x.hidden = !ent || !sCaja.checked);
+  totalCompra();
+}
+function totalCompra() {
+  const o = sProd.selectedOptions[0], c = +sCant.value || 0, u = +sCosto.value || 0, ent = tipoStock() === 'entrada';
+  sTotal.textContent = ent && c && u ? `(${solesTxt(c * u)})` : '';
+  sAyuda.textContent = o ? `Stock actual: ${o.dataset.stock}${c ? ` → quedará en ${+o.dataset.stock + (ent ? Math.abs(c) : c)}` : ''}.` : '';
+}
+document.querySelectorAll('#sTipo input').forEach(r => r.onchange = verTipo);
+sCaja.onchange = verTipo;
+[sCant, sCosto].forEach(x => x.addEventListener('input', totalCompra));
+sProd.addEventListener('change', () => { sCosto.value = sProd.selectedOptions[0]?.dataset.costo || ''; totalCompra(); });
+function abrirStock(id) {
+  if (!sProd.options.length) { alert('Primero agrega un producto que lleve stock.'); return; }
+  if (id) sProd.value = id;
+  sCant.value = ''; sNota.value = ''; sCaja.checked = false; sErr.hidden = true;
+  document.querySelector('#sTipo input[value=entrada]').checked = true;
+  sCosto.value = sProd.selectedOptions[0]?.dataset.costo || '';
+  verTipo(); dlgStock.showModal(); setTimeout(() => sCant.focus(), 30);
+}
+fStock.addEventListener('submit', async e => {
+  e.preventDefault(); sGuardar.disabled = true;
+  const ent = tipoStock() === 'entrada';
+  try {
+    await postJSON('/api/stock', { producto_id: sProd.value, tipo: tipoStock(), cantidad: ent ? Math.abs(+sCant.value) : sCant.value,
+      costo_unit: ent ? sCosto.value : '', de_caja: ent && sCaja.checked, metodo: sMetodo.value, nota: sNota.value });
+    location.reload();
+  } catch (x) { sErr.textContent = x.message; sErr.hidden = false; sGuardar.disabled = false; }
+});
+async function anularVenta(id, total) {
+  if (!confirm(`¿Anular esta venta de ${total}? Los productos vuelven al stock y el monto sale de la caja.`)) return;
+  try { await postJSON(`/api/ventas/${id}/anular`, {}); location.reload(); } catch (e) { alert(e.message); }
+}
+</script>
+{% endblock %}

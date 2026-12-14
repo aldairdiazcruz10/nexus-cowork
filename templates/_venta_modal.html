@@ -1,0 +1,110 @@
+{# Venta rápida (tienda): se abre con abrirVenta() #}
+<dialog id="dlgVenta" class="dlg-venta">
+  <div class="dlg-top"><h2>Nueva venta</h2>
+    <button type="button" class="ico-btn" onclick="dlgVenta.close()" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+  <div class="pos">
+    <div class="pos-prod">
+      <input type="search" class="buscar" id="vBuscar" placeholder="Buscar producto…" autocomplete="off">
+      <div class="filtros pos-cats" id="vCats"></div>
+      <div class="pos-grid" id="vGrid"></div>
+    </div>
+    <div class="pos-ticket">
+      <div class="pos-items" id="vItems"></div>
+      <div class="pos-total"><span>Total</span><b id="vTotal">S/ 0.00</b></div>
+      <div class="pos-pago">
+        <label class="f"><span>Método</span><select id="vMetodo">{% for m in metodos_pago %}<option>{{ m }}</option>{% endfor %}</select></label>
+        <label class="f" id="vRecBox"><span>Recibido (S/)</span><input type="number" id="vRecibido" min="0" step="0.1" placeholder="Opcional"></label>
+      </div>
+      <div class="pos-vuelto" id="vVuelto" hidden></div>
+      <input id="vNota" class="pos-nota" maxlength="255" placeholder="Nota (opcional)">
+      <div class="dlg-error" id="vErr" hidden></div>
+      <button class="btn ancho" id="vCobrar" disabled>Cobrar</button>
+    </div>
+  </div>
+</dialog>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const soles = v => 'S/ ' + (+v || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let productos = {{ productos_pos()|tojson }}, cat = 'Todos', carrito = new Map(), alTerminar = null;
+
+  function pintarProductos() {
+    const q = $('vBuscar').value.trim().toLowerCase();
+    const cats = ['Todos', ...new Set(productos.map(p => p.categoria))];
+    $('vCats').innerHTML = cats.map(c => `<button type="button" class="chip ${c === cat ? 'activo' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
+    $('vCats').querySelectorAll('.chip').forEach(b => b.onclick = () => { cat = b.dataset.c; pintarProductos(); });
+    const lista = productos.filter(p => (cat === 'Todos' || p.categoria === cat) && (!q || p.nombre.toLowerCase().includes(q)));
+    $('vGrid').innerHTML = lista.length ? '' : '<p class="vacio">No hay productos. Créalos en Tienda.</p>';
+    lista.forEach(p => {
+      const enCarrito = carrito.get(p.id)?.cant || 0;
+      const sin = p.controla_stock && p.stock - enCarrito <= 0;
+      const b = document.createElement('button'); b.type = 'button';
+      b.className = 'pos-p' + (sin ? ' sin' : '') + (enCarrito ? ' en' : '');
+      b.innerHTML = `<b>${esc(p.nombre)}</b><span class="pr">${soles(p.precio)}</span><small>${p.controla_stock ? (sin ? 'Agotado' : `Quedan ${p.stock - enCarrito}`) : 'Servicio'}</small>${enCarrito ? `<i>${enCarrito}</i>` : ''}`;
+      b.disabled = sin;
+      b.onclick = () => agregar(p, 1);
+      $('vGrid').appendChild(b);
+    });
+  }
+  function agregar(p, n) {
+    const it = carrito.get(p.id) || { p, cant: 0 };
+    it.cant = Math.max(0, it.cant + n);
+    if (p.controla_stock && it.cant > p.stock) { it.cant = p.stock; error(`Solo quedan ${p.stock} de ${p.nombre}.`); }
+    if (it.cant) carrito.set(p.id, it); else carrito.delete(p.id);
+    pintarTicket(); pintarProductos();
+  }
+  function pintarTicket() {
+    const box = $('vItems'); box.innerHTML = '';
+    let total = 0;
+    if (!carrito.size) box.innerHTML = '<p class="pos-vacio">Toca un producto para agregarlo.</p>';
+    carrito.forEach(it => {
+      const sub = it.p.precio * it.cant; total += sub;
+      const fila = document.createElement('div'); fila.className = 'pos-it';
+      fila.innerHTML = `<div class="n"><b>${esc(it.p.nombre)}</b><small>${soles(it.p.precio)} c/u</small></div>
+        <div class="q"><button type="button" aria-label="Quitar uno">−</button><input type="number" min="0" value="${it.cant}" aria-label="Cantidad"><button type="button" aria-label="Agregar uno">+</button></div><b class="s">${soles(sub)}</b>`;
+      const [menos, mas] = fila.querySelectorAll('button');
+      menos.onclick = () => agregar(it.p, -1); mas.onclick = () => agregar(it.p, 1);
+      fila.querySelector('input').onchange = e => agregar(it.p, (parseInt(e.target.value) || 0) - it.cant);
+      box.appendChild(fila);
+    });
+    $('vTotal').textContent = soles(total);
+    $('vCobrar').disabled = !carrito.size;
+    $('vCobrar').textContent = carrito.size ? `Cobrar ${soles(total)}` : 'Cobrar';
+    vuelto(total);
+  }
+  function vuelto(total) {
+    total = total ?? [...carrito.values()].reduce((a, it) => a + it.p.precio * it.cant, 0);
+    const rec = parseFloat($('vRecibido').value), v = $('vVuelto');
+    $('vRecBox').hidden = $('vMetodo').value !== 'Efectivo';
+    if ($('vMetodo').value === 'Efectivo' && rec > 0 && total > 0) {
+      v.hidden = false; v.className = 'pos-vuelto' + (rec < total ? ' falta' : '');
+      v.innerHTML = rec < total ? `Faltan <b>${soles(total - rec)}</b>` : `Vuelto: <b>${soles(rec - total)}</b>`;
+    } else v.hidden = true;
+  }
+  const error = m => { $('vErr').textContent = m; $('vErr').hidden = !m; };
+  $('vBuscar').addEventListener('input', pintarProductos);
+  $('vBuscar').addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return; e.preventDefault();
+    const b = $('vGrid').querySelector('.pos-p:not(:disabled)'); if (b) { b.click(); $('vBuscar').select(); }
+  });
+  $('vRecibido').addEventListener('input', () => vuelto());
+  $('vMetodo').addEventListener('change', () => vuelto());
+
+  window.abrirVenta = (cb) => {
+    alTerminar = cb || null; carrito = new Map(); cat = 'Todos';
+    $('vBuscar').value = ''; $('vRecibido').value = ''; $('vNota').value = ''; $('vMetodo').value = 'Efectivo'; error('');
+    pintarProductos(); pintarTicket(); $('dlgVenta').showModal(); setTimeout(() => $('vBuscar').focus(), 40);
+  };
+  $('vCobrar').onclick = async () => {
+    const items = [...carrito.values()].map(it => ({ producto_id: it.p.id, cantidad: it.cant }));
+    $('vCobrar').disabled = true; error('');
+    try {
+      const j = await postJSON('/api/ventas', { items, metodo: $('vMetodo').value, nota: $('vNota').value });
+      productos = j.productos;
+      $('dlgVenta').close();
+      alTerminar ? alTerminar(j.venta) : location.reload();
+    } catch (e) { error(e.message); $('vCobrar').disabled = false; }
+  };
+})();
+</script>

@@ -34,6 +34,7 @@ app.jinja_env.filters["soles"] = soles
 app.jinja_env.filters["f"] = lambda d: d.strftime("%d/%m/%Y") if d else "—"
 app.jinja_env.filters["mes"] = lambda d: f"{MESES[d.month - 1]} {d.year}"
 app.jinja_env.filters["ofi_corta"] = lambda e: str(numero_oficina(e)) if numero_oficina(e) else e.nombre
+app.jinja_env.globals["siguiente_oficina"] = lambda ofis: (max([numero_oficina(e) for e in ofis if numero_oficina(e)] or [0]) + 1) or ""
 app.jinja_env.filters["mes_corto"] = lambda d: MESES[d.month - 1][:3]
 
 
@@ -251,8 +252,9 @@ def membresias():
         cli = db.session.get(Empresa, request.args.get("cliente", type=int) or 0)
         if cli:
             pref["cliente"] = cliente_json(cli)
+    inactivas = Espacio.query.filter_by(activo=False, tipo="Oficina privada").order_by(Espacio.nombre).all()
     return render_template("membresias.html", contratos=contratos, kpi=kpi, pisos=pisos,
-                           ocupacion=ocupacion, hoy=hoy, pref=pref)
+                           ocupacion=ocupacion, hoy=hoy, pref=pref, inactivas=inactivas)
 
 
 # ================================================================ crear / editar (ventana emergente)
@@ -344,6 +346,55 @@ def membresia_form():
 @solo_admin
 def membresia_editar(cid):
     return redirect(url_for("membresia_detalle", cid=cid, editar=1))
+
+
+# ================================================================ oficinas (desde el mapa)
+@app.route("/api/oficinas", methods=["POST"])
+@app.route("/api/oficinas/<int:eid>", methods=["POST"])
+@solo_admin
+def api_oficina_guardar(eid=None):
+    d = request.get_json(silent=True) or {}
+    e = db.session.get(Espacio, eid) if eid else Espacio(tipo="Oficina privada", modalidad="mes", activo=True)
+    if eid and (not e or e.tipo != "Oficina privada"):
+        return {"error": "Esa oficina no existe."}, 404
+    nombre = (d.get("nombre") or "").strip()
+    if re.fullmatch(r"\d{2,4}", nombre):          # si escriben solo "206" → "Oficina 206"
+        nombre = f"Oficina {nombre}"
+    if not nombre:
+        return {"error": "Escribe el número o nombre de la oficina."}, 400
+    dup = Espacio.query.filter(db.func.lower(Espacio.nombre) == nombre.lower(), Espacio.id != (e.id or 0)).first()
+    if dup:
+        return {"error": f"Ya existe un espacio llamado {dup.nombre}."}, 400
+    try:
+        e.capacidad = max(1, int(d.get("capacidad") or 1))
+        e.precio_dia = max(0.0, float(d["precio_dia"])) if d.get("precio_dia") not in (None, "") else None
+        e.precio_hora = max(0.0, float(d.get("precio_mes") or 0))   # en oficinas mensuales es el precio de referencia por mes
+    except (TypeError, ValueError):
+        return {"error": "Revisa capacidad y precios."}, 400
+    e.nombre = nombre[:120]
+    e.descripcion = (d.get("descripcion") or "").strip()[:255] or None
+    if not eid:
+        db.session.add(e)
+    db.session.commit()
+    flash(f"{e.nombre} {'actualizada' if eid else 'agregada'}.", "ok")
+    return {"ok": True}
+
+
+@app.route("/api/oficinas/<int:eid>/estado", methods=["POST"])
+@solo_admin
+def api_oficina_estado(eid):
+    e = db.session.get(Espacio, eid)
+    if not e or e.tipo != "Oficina privada":
+        return {"error": "Esa oficina no existe."}, 404
+    if e.activo:
+        vigente = next((c for c in Contrato.query.filter_by(espacio_id=e.id, cancelado=False).all() if c.vigente), None)
+        if vigente:
+            return {"error": f"No se puede desactivar: {e.nombre} tiene membresía con {vigente.empresa.razon_social} "
+                             f"hasta el {vigente.fecha_fin:%d/%m/%Y}."}, 409
+    e.activo = not e.activo
+    db.session.commit()
+    flash(f"{e.nombre} {'activada' if e.activo else 'desactivada: ya no aparece en el mapa ni en reservas'}.", "ok")
+    return {"ok": True}
 
 
 # ================================================================ ficha

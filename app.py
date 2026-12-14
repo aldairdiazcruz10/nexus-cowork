@@ -341,11 +341,13 @@ def panel():
     }
     if g.usuario.es_admin:
         from membresias import Cuota
-        pagos = ReservaPago.query.filter(ReservaPago.fecha == date.today()).all()
-        cuotas = Cuota.query.filter(Cuota.pagado.is_(True), Cuota.fecha_pago == date.today()).all()
-        stats["ingreso_alquiler"] = sum(float(p.monto) for p in pagos)
-        stats["ingreso_membresia"] = sum(float(q.monto_pagado or q.monto) for q in cuotas)
-        stats["ingreso_hoy"] = stats["ingreso_alquiler"] + stats["ingreso_membresia"]
+        from caja import movimientos_del_dia, resumen_caja
+        res = resumen_caja(movimientos_del_dia(date.today()))
+        stats["ingreso_alquiler"] = res["por_origen"].get("Alquiler", 0)
+        stats["ingreso_membresia"] = res["por_origen"].get("Membresía", 0)
+        stats["ingreso_tienda"] = res["por_origen"].get("Tienda", 0)
+        stats["ingreso_hoy"] = res["ingresos"]
+        stats["efectivo_hoy"] = res["efectivo"] + res["fondo"]
         stats["por_cobrar_hoy"] = sum(r.saldo for r in reservas_hoy.all() if r.cliente_id or r.total)
     ocupados = {r.espacio_id for r in reservas_hoy.all()}
     activos = Espacio.query.filter_by(activo=True).order_by(Espacio.nombre).all()
@@ -557,7 +559,9 @@ def reservas():
 @app.route("/reservas/lista")
 @login_requerido
 def reservas_lista():
-    filtro = request.args.get("ver", "hoy" if g.usuario.es_admin else "proximas")
+    filtro = request.args.get("ver", "proximas")
+    if filtro == "hoy" and g.usuario.es_admin:   # la caja ahora tiene su propia página
+        return redirect(url_for("caja", dia=request.args.get("dia") or None))
     q = Reserva.query
     if not g.usuario.es_admin:
         q = q.filter(Reserva.usuario_id == g.usuario.id)
@@ -926,6 +930,8 @@ def inicializar():
 
 import clientes  # noqa: E402,F401  (directorio de clientes)
 import membresias  # noqa: E402,F401  (registra rutas y tablas de membresías)
+import tienda  # noqa: E402,F401  (productos, stock y ventas)
+import caja  # noqa: E402,F401  (caja del día y caja chica)
 
 inicializar()
 

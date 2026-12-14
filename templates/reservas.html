@@ -7,7 +7,6 @@
   <div class="acciones">
     <a class="btn sec" href="{{ url_for('reservas') }}">Ver calendario</a>
     <div class="tabs">
-      {% if yo.es_admin %}<a href="{{ url_for('reservas_lista', ver='hoy') }}" class="{{ 'activo' if filtro == 'hoy' }}">Caja del día</a>{% endif %}
       <a href="{{ url_for('reservas_lista', ver='proximas') }}" class="{{ 'activo' if filtro == 'proximas' }}">Próximas</a>
       <a href="{{ url_for('reservas_lista', ver='todas') }}" class="{{ 'activo' if filtro == 'todas' }}">Historial</a>
     </div>

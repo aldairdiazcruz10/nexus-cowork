@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block titulo %}Caja del día{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div><h1>Caja del día</h1><p>Todo el dinero que entra y sale: alquileres, membresías, tienda y caja chica.</p></div>
+  <div class="acciones">
+    <button class="btn sec" onclick="abrirMov('egreso')">− Gasto</button>
+    <button class="btn sec" onclick="abrirMov('ingreso')">+ Ingreso</button>
+    <button class="btn" onclick="abrirVenta()">Nueva venta</button>
+  </div>
+</div>
+
+<div class="caja-top">
+  <div class="anio-sel">
+    <a class="ico-btn" href="{{ url_for('caja', dia=(dia - timedelta(days=1)).isoformat()) }}" aria-label="Día anterior"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></a>
+    <input type="date" value="{{ dia.isoformat() }}" onchange="location.href='?dia='+this.value" class="caja-fecha" aria-label="Elegir día">
+    <a class="ico-btn" href="{{ url_for('caja', dia=(dia + timedelta(days=1)).isoformat()) }}" aria-label="Día siguiente"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></a>
+  </div>
+  {% if dia != hoy %}<a class="btn sec chico" href="{{ url_for('caja') }}">Ir a hoy</a>{% endif %}
+  <span class="muted">{{ ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'][dia.weekday()] }}</span>
+</div>
+
+<div class="stats caja-stats">
+  <div class="stat destacado"><small>Ingresos</small><b>{{ res.ingresos|soles }}</b>
+    <div class="origenes">{% for o in ['Alquiler', 'Membresía', 'Tienda', 'Otro ingreso'] %}{% if res.por_origen.get(o) %}<span><em>{{ {'Alquiler': 'Alquileres', 'Membresía': 'Membresías', 'Tienda': 'Tienda', 'Otro ingreso': 'Otros'}[o] }}</em>{{ res.por_origen[o]|soles }}</span>{% endif %}{% endfor %}</div></div>
+  <div class="stat"><small>Gastos (caja chica)</small><b class="{{ 'rojo' if res.egresos }}">{{ res.egresos|soles }}</b><span class="nota-kpi">compras y gastos del día</span></div>
+  <div class="stat"><small>Resultado del día</small><b>{{ (res.ingresos - res.egresos)|soles }}</b><span class="nota-kpi">ingresos − gastos</span></div>
+  <div class="stat efectivo"><small>Efectivo que debería haber</small><b>{{ (res.fondo + res.efectivo)|soles }}</b>
+    <span class="nota-kpi">{% if res.fondo %}Fondo {{ res.fondo|soles }} + {% endif %}efectivo neto {{ res.efectivo|soles }}</span>
+    {% if not res.fondo %}<button class="mini-link" onclick="abrirMov('apertura')">Poner fondo inicial</button>{% endif %}</div>
+</div>
+
+<div class="caja-grid">
+  <section class="bloque">
+    <h2>Movimientos <span class="h2-nota">{{ movs|length }}</span></h2>
+    {% if movs %}
+    <div class="tabla-scroll"><table class="tabla-caja">
+      <thead><tr><th>Hora</th><th>Origen</th><th>Concepto</th><th>Método</th><th class="der">Monto</th><th></th></tr></thead>
+      <tbody>
+      {% for m in movs %}
+        <tr class="{{ 'inactivo-fila' if m.anulada }}">
+          <td class="muted">{{ m.hora.strftime('%H:%M') if m.hora else '—' }}</td>
+          <td><span class="origen o-{{ m.origen|slug }}">{{ m.origen }}</span></td>
+          <td>{{ m.concepto }}{% if m.detalle %}<small class="sub">{{ m.detalle }}</small>{% endif %}{% if m.anulada %} <span class="etq no">Anulada</span>{% endif %}</td>
+          <td>{{ m.metodo or '—' }}</td>
+          <td class="der"><b class="{{ 'menos' if m.tipo == 'egreso' else 'mas' }}">{{ '−' if m.tipo == 'egreso' else '+' }} {{ m.monto|soles }}</b></td>
+          <td class="acciones">
+            {% if m.reserva_id %}<button class="btn-ico" title="Ver pagos de la reserva" aria-label="Ver pagos" onclick="abrirPagoReserva({{ m.reserva_id }})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/></svg></button>
+            {% elif m.contrato_id %}<a class="btn-ico" title="Ver membresía" aria-label="Ver membresía" href="{{ url_for('membresia_detalle', cid=m.contrato_id) }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/></svg></a>
+            {% elif m.venta_id and not m.anulada %}<button class="btn-ico" title="Anular venta" aria-label="Anular venta" onclick="anularVenta({{ m.venta_id }}, '{{ m.monto|soles }}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg></button>
+            {% elif m.mov_id %}<button class="btn-ico" title="Eliminar movimiento" aria-label="Eliminar movimiento" onclick="eliminarMov({{ m.mov_id }})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg></button>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<p class="vacio">Sin movimientos este día.</p>{% endif %}
+  </section>
+
+  <aside>
+    <section class="bloque">
+      <h2>Por método de pago</h2>
+      {% if res.metodos %}
+      <table class="tabla-met"><thead><tr><th></th><th class="der">Entró</th><th class="der">Salió</th></tr></thead><tbody>
+      {% for k, v in res.metodos %}<tr><td><b>{{ k }}</b></td><td class="der">{{ v.ingresos|soles }}</td><td class="der">{{ v.egresos|soles if v.egresos else '—' }}</td></tr>{% endfor %}
+      </tbody></table>
+      {% else %}<p class="vacio">—</p>{% endif %}
+    </section>
+    <section class="bloque">
+      <h2>Por cobrar {% if por_cobrar %}<span class="h2-nota">{{ por_cobrar|map(attribute='saldo')|sum|soles }}</span>{% endif %}</h2>
+      {% for r in por_cobrar %}
+        <div class="pc-fila">
+          <div><b>{{ r.quien }}</b><small class="sub">{{ r.espacio.nombre }} · {{ r.hora_inicio.strftime('%H:%M') }}–{{ r.hora_fin.strftime('%H:%M') }}{% if r.pagado_total %} · pagó {{ r.pagado_total|soles }}{% endif %}</small></div>
+          <button class="btn chico" onclick="abrirPagoReserva({{ r.id }})">Cobrar {{ r.saldo|soles }}</button>
+        </div>
+      {% else %}<p class="vacio" style="padding:10px">Nada pendiente este día.</p>{% endfor %}
+    </section>
+  </aside>
+</div>
+
+{% include "_pago_reserva.html" %}
+{% include "_venta_modal.html" %}
+
+<dialog id="dlgMov" class="dlg-prod">
+  <form id="fMov" novalidate>
+    <div class="dlg-top"><h2 id="mvTit">Registrar gasto</h2>
+      <button type="button" class="ico-btn" onclick="dlgMov.close()" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="form-grid">
+      <div class="f ancho" id="mvConBox"><label>Concepto</label><input id="mvCon" maxlength="160" placeholder="Ej.: compra de papel higiénico"></div>
+      <div class="f" id="mvCatBox"><label>Categoría</label><select id="mvCat"></select></div>
+      <div class="f"><label>Monto (S/)</label><input id="mvMonto" type="number" min="0.01" step="0.01" required></div>
+      <div class="f"><label>Método</label><select id="mvMet">{% for m in metodos %}<option>{{ m }}</option>{% endfor %}</select></div>
+      <div class="f ancho"><label>Nota</label><input id="mvNota" maxlength="255" placeholder="Opcional"></div>
+    </div>
+    <p class="ayuda" id="mvAyuda"></p>
+    <div class="dlg-error" id="mvErr" hidden></div>
+    <div class="pie"><button type="button" class="btn sec" onclick="dlgMov.close()">Cancelar</button><button class="btn" id="mvGuardar">Guardar</button></div>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CATS = { egreso: {{ CATEGORIAS_EGRESO|tojson }}, ingreso: {{ CATEGORIAS_INGRESO|tojson }}, apertura: [] };
+let mvTipo = 'egreso';
+function abrirMov(tipo) {
+  mvTipo = tipo;
+  mvTit.textContent = { egreso: 'Registrar gasto de caja chica', ingreso: 'Registrar otro ingreso', apertura: 'Fondo inicial de caja' }[tipo];
+  mvAyuda.textContent = { egreso: 'Sale dinero de caja: compras, limpieza, movilidad… Para compras de mercadería con stock, usa "Reponer stock" en Tienda.',
+    ingreso: 'Entra dinero que no viene de alquileres, membresías ni tienda.', apertura: 'El efectivo con el que abres la caja (sencillo para dar vuelto). No cuenta como ingreso.' }[tipo];
+  mvCat.innerHTML = CATS[tipo].map(c => `<option>${c}</option>`).join('');
+  mvCatBox.hidden = tipo === 'apertura'; mvConBox.hidden = tipo === 'apertura';
+  mvCon.value = ''; mvMonto.value = ''; mvNota.value = ''; mvMet.value = 'Efectivo'; mvErr.hidden = true;
+  dlgMov.showModal(); setTimeout(() => (tipo === 'apertura' ? mvMonto : mvCon).focus(), 30);
+}
+fMov.addEventListener('submit', async e => {
+  e.preventDefault(); mvGuardar.disabled = true;
+  try {
+    await postJSON('/api/caja', { tipo: mvTipo, concepto: mvCon.value, categoria: mvCat.value, monto: mvMonto.value, metodo: mvMet.value, nota: mvNota.value, fecha: '{{ dia.isoformat() }}' });
+    location.reload();
+  } catch (x) { mvErr.textContent = x.message; mvErr.hidden = false; mvGuardar.disabled = false; }
+});
+async function eliminarMov(id) {
+  if (!confirm('¿Eliminar este movimiento de caja?')) return;
+  try { await postJSON(`/api/caja/${id}/eliminar`, {}); location.reload(); } catch (e) { alert(e.message); }
+}
+async function anularVenta(id, total) {
+  if (!confirm(`¿Anular esta venta de ${total}? Los productos vuelven al stock.`)) return;
+  try { await postJSON(`/api/ventas/${id}/anular`, {}); location.reload(); } catch (e) { alert(e.message); }
+}
+</script>
+{% endblock %}
