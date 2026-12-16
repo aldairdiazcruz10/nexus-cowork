@@ -195,12 +195,15 @@ def oferta_web():
     orden = ["Oficina privada", "Sala de reuniones", "Auditorio", "Escritorio flex", "Espacio flex", "Escritorio fijo",
              "Zona flex taller", "Oficina virtual", "Convenio"]
     lounge = [url_for("static", filename=f"img/web/lounge-{n}.jpg") for n in (0, 3, 6, 9, 14)]
+    flex_n = 0   # para que cada tipo «flex» sin fotos propias arranque con una foto de portada distinta
     res = []
     for tipo in sorted(grupos, key=lambda t: orden.index(t) if t in orden else 99):
         es = grupos[tipo]
         imgs = [u for e in es for u in fotos.get(e.id, [])]
         if not imgs and tipo in ("Espacio flex", "Escritorio flex", "Zona flex taller"):
-            imgs = lounge
+            k = (flex_n * 2) % len(lounge)
+            imgs = lounge[k:] + lounge[:k]
+            flex_n += 1
         precios = []
         for e in es:
             if e.alquiler_diario and e.precio_dia:
