@@ -171,17 +171,31 @@ def regenerar_cuotas(c):
                 vence = date(sig.year, sig.month, min(c.dia_pago, calendar.monthrange(sig.year, sig.month)[1]))
         periodos.append((ini, vence))
         i += 1
-    existentes = {q.periodo: q for q in c.cuotas}
-    validos = {p for p, _ in periodos}
-    for p, q in list(existentes.items()):
-        if p not in validos and not q.pagado:
-            c.cuotas.remove(q)
+    # Hay una cuota por mes: se emparejan por año y mes, no por día exacto. Así, al corregir
+    # la fecha de inicio (06/01 → 16/01) se mueve la cuota que ya existe en vez de duplicarla.
+    por_mes = {}
+    for q in c.cuotas:
+        por_mes.setdefault((q.periodo.year, q.periodo.month), []).append(q)
+    elegidas = []
     for p, vence in periodos:
-        q = existentes.get(p)
+        candidatas = por_mes.pop((p.year, p.month), [])
+        # primero la pagada; si hay varias, la que ya tiene la fecha correcta
+        candidatas.sort(key=lambda q: (not q.pagado, q.periodo != p))
+        elegidas.append((p, vence, candidatas[0] if candidatas else None))
+        por_mes[(p.year, p.month)] = candidatas[1:]
+    for sobrantes in por_mes.values():
+        for q in sobrantes:
+            if not q.pagado:  # un pago registrado nunca se borra
+                c.cuotas.remove(q)
+    db.session.flush()  # borra las sobrantes antes de mover fechas (contrato + periodo es único)
+    for p, vence, q in elegidas:
         if q is None:
             c.cuotas.append(Cuota(periodo=p, vence=vence, monto=c.monto_mensual))
-        elif not q.pagado:
-            q.vence, q.monto = vence, c.monto_mensual
+            continue
+        if q.periodo != p or not q.pagado:  # cambiar solo el día de pago no toca lo ya pagado
+            q.periodo, q.vence = p, vence
+        if not q.pagado:
+            q.monto = c.monto_mensual
 
 
 def es_oficina_exclusiva(espacio):
