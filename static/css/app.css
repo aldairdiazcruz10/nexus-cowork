@@ -933,3 +933,10 @@ td.msg{max-width:320px;font-size:13px;color:#3c4043}
 .foto img{width:100%;height:100%;object-fit:cover}
 .foto button{position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:10px;cursor:pointer}
 .subir{cursor:pointer}
+
+/* editar fechas de pago de una membresía */
+.cron-acc{display:flex;justify-content:flex-end;margin:-4px 0 10px}
+.fechas-lista{max-height:50vh;overflow-y:auto;margin:12px 0}
+.fechas-lista label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 4px;border-bottom:1px solid #f2f4f7;font-size:13.5px}
+.fechas-lista small{display:block;color:var(--gris);font-size:12px}
+.fechas-lista input{border:1px solid var(--borde);border-radius:8px;padding:7px 9px;font:inherit;font-size:13.5px}

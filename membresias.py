@@ -467,13 +467,37 @@ def cuota_pagar(qid):
     except ValueError:
         flash("Revisa la fecha y el monto del pago.", "error")
         return redirect(request.referrer or url_for("membresias"))
-    q.pagado = True
+    editado, q.pagado = q.pagado, True
     q.metodo = f.get("metodo") if f.get("metodo") in METODOS else None
     q.operacion = f.get("operacion", "").strip()[:60] or None
     q.nota = f.get("nota", "").strip()[:255] or None
     db.session.commit()
-    flash(f"Pago de {q.contrato.empresa.razon_social} ({MESES[q.periodo.month - 1]}) registrado.", "ok")
+    flash(f"Pago de {q.contrato.empresa.razon_social} ({MESES[q.periodo.month - 1]}) {'actualizado' if editado else 'registrado'}.", "ok")
     return redirect(request.referrer or url_for("membresia_detalle", cid=q.contrato_id))
+
+
+@app.route("/membresias/<int:cid>/fechas-pago", methods=["POST"])
+@solo_admin
+def membresia_fechas_pago(cid):
+    """Corrige de una vez la fecha en que se pagó cada cuota ya pagada."""
+    c = db.session.get(Contrato, cid) or abort(404)
+    cambios = 0
+    try:
+        for q in c.cuotas:
+            valor = request.form.get(f"fecha_{q.id}")
+            if not q.pagado or valor is None:
+                continue
+            nueva = datetime.strptime(valor, "%Y-%m-%d").date()
+            if nueva != q.fecha_pago:
+                q.fecha_pago = nueva
+                cambios += 1
+    except ValueError:
+        db.session.rollback()
+        flash("Revisa las fechas: hay una vacía o inválida. No se guardó ningún cambio.", "error")
+        return redirect(url_for("membresia_detalle", cid=cid))
+    db.session.commit()
+    flash(f"Fechas de pago actualizadas: {cambios}." if cambios else "No había fechas por cambiar.", "ok")
+    return redirect(url_for("membresia_detalle", cid=cid))
 
 
 @app.route("/cuotas/<int:qid>/anular", methods=["POST"])
