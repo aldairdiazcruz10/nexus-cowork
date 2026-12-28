@@ -85,6 +85,7 @@ const PREF_EDITAR = {{ pref_editar|tojson }}, PREF_RENOVAR = {{ pref_renovar|toj
 <section class="bloque">
   {% set pagadas = c.cuotas|selectattr('pagado')|list %}
   <h2>Cronograma de pagos <span class="h2-nota">{{ pagadas|length }} de {{ c.cuotas|length }} pagadas</span></h2>
+  {% if pagadas %}<div class="cron-acc"><button type="button" class="btn sec chico" onclick="dlgFechas.showModal()">✎ Editar fechas de pago</button></div>{% endif %}
   <div class="tabla-scroll">
   <table>
     <thead><tr><th>Mes</th><th>Vence</th><th>Monto</th><th>Estado</th><th>Pago</th><th></th></tr></thead>
@@ -109,6 +110,25 @@ const PREF_EDITAR = {{ pref_editar|tojson }}, PREF_RENOVAR = {{ pref_renovar|toj
 </section>
 
 {% include "_pago.html" %}
+
+{% if pagadas %}
+<dialog id="dlgFechas" class="dlg-pago">
+  <div class="dlg-top"><h2>Editar fechas de pago</h2>
+    <button type="button" class="ico-btn" onclick="dlgFechas.close()" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+  <p class="p-sub">Cambia las que necesites y guarda una sola vez. El monto, el método y la operación no se modifican.</p>
+  <form method="post" action="{{ url_for('membresia_fechas_pago', cid=c.id) }}" id="fFechas">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="fechas-lista">
+      {% for q in pagadas %}
+      <label><span><b>{{ (q.periodo|mes)|capitalize }}</b><small>vence {{ q.vence|f }}{% if q.operacion %} · Op. {{ q.operacion }}{% endif %}</small></span>
+        <input type="date" name="fecha_{{ q.id }}" value="{{ q.fecha_pago.isoformat() if q.fecha_pago else '' }}" data-vence="{{ q.vence.isoformat() }}" required></label>
+      {% endfor %}
+    </div>
+    <button type="button" class="btn sec chico" onclick="document.querySelectorAll('#fFechas [data-vence]').forEach(i => i.value = i.dataset.vence)">Poner a todas su fecha de vencimiento</button>
+    <div class="pie"><button type="button" class="btn sec" onclick="fFechas.reset(); dlgFechas.close()">Cancelar</button><button class="btn">Guardar fechas</button></div>
+  </form>
+</dialog>
+{% endif %}
 
 {% from "_clientes.html" import modal_cliente %}{{ modal_cliente() }}
 {% include "_membresia_modal.html" %}

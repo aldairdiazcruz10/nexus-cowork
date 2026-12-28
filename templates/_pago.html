@@ -9,11 +9,11 @@
     <div class="form-grid">
       <div class="f"><label>Monto recibido (S/)</label><input type="number" name="monto" id="pMonto" min="0" step="0.01" required></div>
       <div class="f"><label>Fecha de pago</label><input type="date" name="fecha_pago" id="pFecha" required></div>
-      <div class="f"><label>Método</label><select name="metodo">{% for m in metodos %}<option>{{ m }}</option>{% endfor %}</select></div>
-      <div class="f"><label>N.° de operación</label><input name="operacion" maxlength="60" placeholder="Opcional"></div>
-      <div class="f ancho"><label>Nota</label><input name="nota" maxlength="255" placeholder="Opcional"></div>
+      <div class="f"><label>Método</label><select name="metodo" id="pMetodo">{% for m in metodos %}<option>{{ m }}</option>{% endfor %}<option value="">Sin especificar</option></select></div>
+      <div class="f"><label>N.° de operación</label><input name="operacion" id="pOper" maxlength="60" placeholder="Opcional"></div>
+      <div class="f ancho"><label>Nota</label><input name="nota" id="pNota" maxlength="255" placeholder="Opcional"></div>
     </div>
-    <div class="pie"><button type="button" class="btn sec" onclick="dlgPago.close()">Cancelar</button><button class="btn">Marcar como pagado</button></div>
+    <div class="pie"><button type="button" class="btn sec" onclick="dlgPago.close()">Cancelar</button><button class="btn" id="pGuardar">Marcar como pagado</button></div>
   </form>
 
   <div id="pInfo" hidden>
@@ -21,28 +21,34 @@
     <form method="post" id="pAnular" class="pie" onsubmit="return confirm('¿Deshacer este pago? La cuota volverá a quedar pendiente.')">
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
       <button class="btn peligro">Deshacer pago</button>
-      <button type="button" class="btn" onclick="dlgPago.close()">Listo</button>
+      <button type="button" class="btn sec" onclick="dlgPago.close()">Cerrar</button>
+      <button type="button" class="btn" id="pEditar">Editar pago</button>
     </form>
   </div>
 </dialog>
 <script>
-function abrirPago(b){
+function abrirPago(b, editar = false){
   const d = b.dataset;
   pSub.textContent = `${d.empresa} · ${d.periodo} · vence ${d.vence}`;
   const pagado = d.pagado === '1';
-  pTitulo.textContent = pagado ? 'Pago registrado' : 'Registrar pago';
-  pForm.hidden = pagado; pInfo.hidden = !pagado;
-  if (pagado) {
+  const soloVer = pagado && !editar;
+  pTitulo.textContent = soloVer ? 'Pago registrado' : pagado ? 'Editar pago' : 'Registrar pago';
+  pGuardar.textContent = pagado ? 'Guardar cambios' : 'Marcar como pagado';
+  pForm.hidden = soloVer; pInfo.hidden = !soloVer;
+  if (soloVer) {
     pDatos.innerHTML = '';
     [['Monto', d.montoPagado], ['Fecha', d.fechaPago], ['Método', d.metodo], ['Operación', d.operacion], ['Nota', d.nota]]
       .filter(x => x[1]).forEach(([k, v]) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; pDatos.append(dt, dd); });
     pAnular.action = d.anular;
+    pEditar.onclick = () => abrirPago(b, true);
   } else {
     pForm.action = d.pagar;
-    pMonto.value = d.monto;
-    const h = new Date(); pFecha.value = `${h.getFullYear()}-${String(h.getMonth()+1).padStart(2,'0')}-${String(h.getDate()).padStart(2,'0')}`;
+    pMonto.value = pagado ? d.montoNum : d.monto;
+    pMetodo.value = pagado ? d.metodo : pMetodo.options[0].value;
+    pOper.value = d.operacion; pNota.value = d.nota;
+    const h = new Date(); pFecha.value = (pagado && d.fechaIso) || `${h.getFullYear()}-${String(h.getMonth()+1).padStart(2,'0')}-${String(h.getDate()).padStart(2,'0')}`;
   }
-  dlgPago.showModal();
+  if (!dlgPago.open) dlgPago.showModal();
 }
 </script>
 {% macro boton_pago(q, clase='btn chico', texto='Registrar pago', titulo='') -%}
@@ -51,6 +57,7 @@ function abrirPago(b){
   data-monto="{{ '%.2f'|format(q.monto) }}" data-pagado="{{ '1' if q.pagado else '0' }}"
   data-pagar="{{ url_for('cuota_pagar', qid=q.id) }}" data-anular="{{ url_for('cuota_anular', qid=q.id) }}"
   data-monto-pagado="{{ (q.monto_pagado or q.monto)|soles if q.pagado else '' }}" data-fecha-pago="{{ q.fecha_pago|f if q.fecha_pago else '' }}"
+  data-monto-num="{{ '%.2f'|format(q.monto_pagado or q.monto) }}" data-fecha-iso="{{ q.fecha_pago.isoformat() if q.fecha_pago else '' }}"
   data-metodo="{{ q.metodo or '' }}" data-operacion="{{ q.operacion or '' }}" data-nota="{{ q.nota or '' }}"
   {% if titulo %}title="{{ titulo }}" aria-label="{{ titulo }}"{% endif %}>{{ texto }}</button>
 {%- endmacro %}
