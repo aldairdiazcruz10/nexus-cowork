@@ -218,7 +218,7 @@ dialog{margin:auto}
 .ico-btn.grande svg{width:22px;height:22px}
 
 /* lateral */
-.cal-side{padding:14px 12px 16px 12px;overflow-y:auto;border-right:1px solid #f0f1f3;display:flex;flex-direction:column}
+.cal-side{position:relative;padding:14px 12px 16px 12px;overflow-y:auto;border-right:1px solid #f0f1f3;display:flex;flex-direction:column}
 .cal-crear{display:inline-flex;align-items:center;gap:12px;align-self:flex-start;height:52px;padding:0 22px 0 16px;border:0;border-radius:16px;
   background:#fff;font-weight:700;font-size:14px;color:#1f1f1f;box-shadow:0 1px 3px rgba(60,64,67,.3),0 4px 8px 3px rgba(60,64,67,.15);transition:box-shadow .15s,background .15s;margin:2px 0 18px 4px}
 .cal-crear:hover{background:#fffbea;box-shadow:0 2px 4px rgba(60,64,67,.3),0 6px 12px 4px rgba(60,64,67,.15)}
