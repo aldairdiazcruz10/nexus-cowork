@@ -78,6 +78,7 @@
       const j = await api(`/api/reservas?desde=${ymd(a)}&hasta=${ymd(b)}`);
       if (n !== pedido) return;
       st.eventos = j.reservas; st.bloqueos = j.bloqueos || [];
+      dibujarEspacios();
     } catch (e) { toast(e.message, true); }
     finally { clearTimeout(t); $('#cargando').hidden = true; }
     dibujarVista();
@@ -162,6 +163,16 @@
   }
 
   // ------------------------------------------------------------ lista de espacios (filtros)
+  // bloqueada si una membresía la ocupa todos los días que quedan en el rango visible
+  function bloqueoEnRango(id) {
+    const [a, b] = rangoVista(), t = hoy();
+    let ultimo = null;
+    for (let d = b >= t && a < t ? t : a; d <= b; d = addDias(d, 1)) {
+      ultimo = bloqueoDe(id, ymd(d));
+      if (!ultimo) return null;
+    }
+    return ultimo;
+  }
   function dibujarEspacios() {
     const c = $('#listaEspacios'); c.innerHTML = '';
     if (!CAL.espacios.length) { c.innerHTML = '<p class="cal-vacio">No hay espacios reservables.</p>'; return; }
@@ -169,6 +180,13 @@
     CAL.espacios.forEach(e => {
       const g = e.modalidad === 'oficina' ? 'Oficinas (alquiler diario)' : 'Salas y zonas';
       if (g !== grupo) { grupo = g; c.appendChild(el('div', 'esp-grupo', g)); }
+      const bl = bloqueoEnRango(e.id);
+      if (bl) {
+        const x = el('div', 'esp-check bloq', `<span class="candado">🔒</span><span class="nom">${esc(e.nombre)}<small>Alquilada por mes</small></span>`);
+        x.title = `Alquilada por mes · ${bl.empresa} · hasta ${bl.hasta.split('-').reverse().join('/')}`;
+        c.appendChild(x);
+        return;
+      }
       const l = el('label', 'esp-check');
       l.innerHTML = `<input type="checkbox" ${st.ocultos.has(e.id) ? '' : 'checked'}><span class="caja" style="--c:${e.color}"></span><span class="nom">${esc(e.nombre)}</span>`;
       l.querySelector('input').onchange = ev => { ev.target.checked ? st.ocultos.delete(e.id) : st.ocultos.add(e.id); persistir(); dibujarVista(); };
@@ -502,6 +520,8 @@
   opcionesHora($('#fIni'), H_INI * 60, H_FIN * 60 - PASO);
   opcionesHora($('#fFin'), H_INI * 60 + PASO, H_FIN * 60);
   const selEsp = $('#fEspacio');
+  const vacia = new Option('Elige un espacio', ''); vacia.disabled = vacia.hidden = true; selEsp.appendChild(vacia);
+  const opcEsp = () => [...selEsp.options].filter(o => o.value);
   CAL.espacios.forEach(e => selEsp.appendChild(new Option(`${e.nombre} · ${e.capacidad} ${e.capacidad === 1 ? 'persona' : 'personas'}`, e.id)));
   const pickerEl = $('#rCliente');
   const picker = pickerEl ? new ClientePicker(pickerEl) : null;
@@ -517,7 +537,7 @@
 
   // ---------- disponibilidad: los espacios ocupados se bloquean en la lista
   const etiquetaBase = {};
-  [...selEsp.options].forEach(o => { etiquetaBase[o.value] = o.textContent; });
+  opcEsp().forEach(o => { etiquetaBase[o.value] = o.textContent; });
   let pedidoDisp = 0, dispActual = {};
   async function verDisponibilidad() {
     const fecha = $('#fFecha').value, ini = $('#fIni').value, fin = $('#fFin').value;
@@ -529,20 +549,22 @@
       dispActual = j.espacios || {};
     } catch { dispActual = {}; }
     let libres = 0;
-    [...selEsp.options].forEach(o => {
+    opcEsp().forEach(o => {
       const d = dispActual[o.value];
       const ocupado = d && d.estado !== 'libre';
       o.disabled = ocupado; if (!ocupado) libres++;
       o.textContent = etiquetaBase[o.value] + (ocupado ? `  —  🔒 ${d.motivo}` : '');
     });
     mostrarDisp(libres);
+    // una oficina con membresía no queda elegida: hay que escoger otro espacio
+    if (!editando && dispActual[selEsp.value]?.estado === 'membresia') { selEsp.value = ''; actualizarPrecio(); }
   }
   function mostrarDisp(libres) {
     const d = dispActual[selEsp.value], box = $('#fDisp'), btn = $('#fGuardar');
     if (d && d.estado !== 'libre') {
       box.innerHTML = `<b>${esc(espacioPorId(+selEsp.value)?.nombre || 'Este espacio')} no está disponible:</b> ${esc(d.motivo)}. ${libres ? 'Elige otro espacio u horario.' : 'No hay espacios libres en ese horario.'}`;
       box.hidden = false; btn.disabled = true;
-    } else { box.hidden = true; btn.disabled = false; }
+    } else { box.hidden = true; btn.disabled = !selEsp.value; }
   }
   $('#fFecha').min = ymd(hoy());
 
@@ -581,7 +603,7 @@
     if (ct && !datos.nota) $('#fNota').value = [ct.servicio, ct.mensaje].filter(Boolean).join(' · ').slice(0, 255);
     $('#fError').hidden = true;
     actualizarPrecio();
-    dispActual = {}; [...selEsp.options].forEach(o => { o.disabled = false; o.textContent = etiquetaBase[o.value]; });
+    dispActual = {}; opcEsp().forEach(o => { o.disabled = false; o.textContent = etiquetaBase[o.value]; });
     $('#fDisp').hidden = true; $('#fGuardar').disabled = false;
     verDisponibilidad();
     dlg.showModal();
@@ -613,7 +635,7 @@
   }
   [selEsp, $('#fIni'), $('#fFin')].forEach(x => x.addEventListener('change', actualizarPrecio));
   [$('#fFecha'), $('#fIni'), $('#fFin')].forEach(x => x.addEventListener('change', verDisponibilidad));
-  selEsp.addEventListener('change', () => mostrarDisp([...selEsp.options].filter(o => !o.disabled).length));
+  selEsp.addEventListener('change', () => mostrarDisp(opcEsp().filter(o => !o.disabled).length));
   $('#fIni').addEventListener('change', () => {
     const a = aMin($('#fIni').value), b = aMin($('#fFin').value);
     if (b <= a) $('#fFin').value = aHora(Math.min(a + 60, H_FIN * 60));

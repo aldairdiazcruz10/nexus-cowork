@@ -323,12 +323,10 @@ def estado_ahora(espacios):
     hoy, ahora = date.today(), datetime.now().time()
     res = {}
     rs = Reserva.query.filter(Reserva.fecha == hoy, Reserva.estado == "confirmada").order_by(Reserva.hora_inicio).all()
-    from membresias import Contrato
-    con = {c.espacio_id: c for c in Contrato.query.filter(
-        Contrato.cancelado.is_(False), Contrato.fecha_inicio <= hoy, Contrato.fecha_fin >= hoy).all()}
+    con = {b["espacio_id"]: b for b in bloqueos_membresia(hoy, hoy)}
     for e in espacios:
-        if e.alquiler_diario and e.id in con:
-            res[e.id] = ("bloq", "Alquilada por mes", con[e.id].empresa.razon_social if g.usuario.es_admin else None)
+        if e.id in con:
+            res[e.id] = ("bloq", "Alquilada por mes", con[e.id]["empresa"] if g.usuario.es_admin else None)
             continue
         delas = [r for r in rs if r.espacio_id == e.id]
         actual = next((r for r in delas if r.hora_inicio <= ahora < r.hora_fin), None)
@@ -594,6 +592,14 @@ def reservas():
                   "modalidad": "oficina" if e.alquiler_diario else e.modalidad,
                   "precio": float((e.precio_dia if e.alquiler_diario else e.precio_hora) or 0),
                   "color": COLORES_TIPO.get(e.tipo, "#5F6368")} for e in espacios]
+    # un espacio con membresía vigente no se puede abrir para reservar, ni con el enlace directo
+    pedido = request.args.get("espacio", type=int)
+    if pedido and request.args.get("crear") == "1":
+        hoy = date.today()
+        b = next((b for b in bloqueos_membresia(hoy, hoy) if b["espacio_id"] == pedido), None)
+        if b:
+            flash("Esa oficina está alquilada por mes y no se puede reservar.", "error")
+            return redirect(url_for("espacios"))
     cliente_sel, contacto_sel = None, None
     if g.usuario.es_admin and request.args.get("contacto", type=int):
         from web import ContactoWeb

@@ -171,6 +171,10 @@ tbody tr:hover td{background:#fafbfc}
 .precio{font-family:"Ubuntu",sans-serif;font-size:16px;font-weight:700;white-space:nowrap}
 .precio small{font-family:"Nunito Sans",sans-serif;font-size:12px;color:var(--gris);font-weight:600}
 .esp-nota{font-size:12px;color:var(--gris)}
+.dlg-pie .btn:disabled{opacity:.45;cursor:not-allowed}
+.espacio.bloqueada{background:#f7f8fa}
+.espacio.bloqueada .esp-foto img{filter:grayscale(.8);opacity:.7}
+.btn-bloq,.btn-bloq:hover{background:#e5e7eb;color:#5f6368;cursor:not-allowed;box-shadow:none;transform:none}
 
 .mini-esp{display:flex;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #f2f4f7}
 .mini-esp:last-child{border:0}
@@ -238,6 +242,10 @@ dialog{margin:auto}
 .cal-filtros-head{font-size:13.5px;font-weight:700;padding:0 6px 6px}
 .esp-check{display:flex;align-items:center;gap:12px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:13px;color:#3c4043}
 .esp-check:hover{background:#f6f7f8}
+.esp-check.bloq{cursor:not-allowed;color:#80868b}
+.esp-check.bloq:hover{background:none}
+.esp-check .candado{width:16px;flex:none;font-size:12px;line-height:16px;text-align:center}
+.esp-check .nom small{display:block;font-size:11px;overflow:hidden;text-overflow:ellipsis}
 .esp-check input{position:absolute;opacity:0;pointer-events:none}
 .esp-check .caja{width:16px;height:16px;border-radius:3px;border:2px solid var(--c);flex:none;display:grid;place-items:center;transition:background .1s}
 .esp-check input:checked+.caja{background:var(--c)}
