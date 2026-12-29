@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block titulo %}Cotizaciones{% endblock %}
+{% block contenido %}
+<div class="cabecera">
+  <div><h1>Cotizaciones</h1><p>Arma paquetes a medida y envíaselos al cliente por WhatsApp o en PDF.</p></div>
+  <a class="btn" href="{{ url_for('cotizacion_nueva') }}">+ Nueva cotización</a>
+</div>
+<div class="stats">
+  <div class="stat destacado"><small>Esperando respuesta</small><b>{{ montos.enviada|soles }}</b><span class="nota-kpi">{{ cuenta.enviada }} {{ 'enviada' if cuenta.enviada == 1 else 'enviadas' }}</span></div>
+  <div class="stat"><small>Aceptadas</small><b>{{ montos.aceptada|soles }}</b><span class="nota-kpi">{{ cuenta.aceptada }} en total</span></div>
+</div>
+<div class="filtros">
+  <a class="chip {{ 'activo' if ver not in ESTADOS_COT }}" href="{{ url_for('cotizaciones') }}">Todas ({{ total }})</a>
+  {% for k, v in ESTADOS_COT.items() %}<a class="chip {{ 'activo' if ver == k }}" href="{{ url_for('cotizaciones', ver=k) }}">{{ v[0] }} ({{ cuenta[k] }})</a>{% endfor %}
+</div>
+<section class="bloque">
+  {% if lista %}
+  <div class="tabla-scroll"><table>
+    <thead><tr><th>Número</th><th>Cliente</th><th>Paquete</th><th>Válida hasta</th><th class="num">Total</th><th>Estado</th><th></th></tr></thead>
+    <tbody>{% for c in lista %}
+      <tr>
+        <td><a class="link-negro" href="{{ url_for('cotizacion_detalle', cid=c.id) }}">{{ c.numero }}</a><small class="sub">{{ c.fecha|f }}</small></td>
+        <td>{{ c.nombre }}{% if c.telefono %}<small class="sub">{{ c.telefono }}</small>{% endif %}</td>
+        <td>{{ c.titulo or c.items[0].descripcion }}<small class="sub">{{ c.items|length }} {{ 'línea' if c.items|length == 1 else 'líneas' }}</small></td>
+        <td>{{ c.vence|f }}</td>
+        <td class="num"><b>{{ c.total|soles }}</b></td>
+        <td><span class="etq {{ ESTADOS_COT[c.estado][1] }}">{{ ESTADOS_COT[c.estado][0] }}</span></td>
+        <td class="acciones"><a class="btn sec chico" href="{{ url_for('cotizacion_nueva', copiar=c.id) }}" title="Crear otra con el mismo paquete">Duplicar</a></td>
+      </tr>{% endfor %}
+    </tbody></table></div>
+  {% else %}<p class="vacio">{{ 'No hay cotizaciones en este estado.' if total else 'Todavía no hay cotizaciones. Crea la primera cuando alguien pida un paquete.' }}</p>{% endif %}
+</section>
+{% endblock %}

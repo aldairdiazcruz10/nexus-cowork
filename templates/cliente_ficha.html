@@ -13,6 +13,7 @@
   </div>
   <div class="acciones">
     <button class="btn sec" onclick="abrirCliente(CLIENTE)">Editar datos</button>
+    <a class="btn sec" href="{{ url_for('cotizacion_nueva', cliente=c.id) }}">Cotizar</a>
     <a class="btn sec" href="{{ url_for('reservas', crear=1, cliente=c.id) }}">Alquilar espacio</a>
     <button class="btn" onclick="abrirMembresia({ cliente: CLIENTE })">+ Membresía</button>
   </div>

@@ -228,7 +228,7 @@ def cargar_usuario_y_csrf():
     # el dueño solo ve reportes (y puede cambiar su contraseña o salir)
     if g.usuario and g.usuario.es_dueno and request.endpoint not in (
             "reportes", "reportes_exportar", "perfil", "logout", "static", "login", "error",
-            "web", "media_foto", "api_contacto") and not (request.endpoint or "").startswith("portal"):
+            "web", "media_foto", "api_contacto", "cotizacion_publica") and not (request.endpoint or "").startswith("portal"):
         if request.path.startswith("/api/"):
             abort(403)
         return redirect(url_for("reportes"))
@@ -1011,6 +1011,7 @@ import clientes  # noqa: E402,F401  (directorio de clientes)
 import membresias  # noqa: E402,F401  (registra rutas y tablas de membresías)
 import tienda  # noqa: E402,F401  (productos, stock y ventas)
 import caja  # noqa: E402,F401  (caja del día y caja chica)
+import cotizaciones  # noqa: E402,F401  (cotizaciones y paquetes a medida)
 import web  # noqa: E402,F401  (página pública, ajustes, fotos)
 import portal  # noqa: E402,F401  (portal del cliente y solicitudes)
 import reportes  # noqa: E402,F401  (reportes para el dueño)

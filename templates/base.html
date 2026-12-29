@@ -42,6 +42,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
         <span class="nav-txt">Solicitudes</span><span class="nav-badge" id="solBadge" {% if not (pb.solicitudes + pb.contactos) %}hidden{% endif %} title="Solicitudes y contactos pendientes">{{ pb.solicitudes + pb.contactos }}</span></a>
       {{ item(url_for('caja'), ep == 'caja', 'Caja del día', '<rect x="2" y="6" width="20" height="13" rx="2"/><circle cx="12" cy="12.5" r="2.5"/><path d="M6 10v.01M18 15v.01"/>') }}
+      {{ item(url_for('cotizaciones'), ep.startswith('cotizacion'), 'Cotizaciones', '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>') }}
       {% set sb = stock_bajo()|length %}
       {{ item(url_for('tienda'), ep == 'tienda', 'Tienda', '<path d="M4 7h16l-1.5 12a2 2 0 0 1-2 1.8H7.5a2 2 0 0 1-2-1.8z"/><path d="M8.5 10V6a3.5 3.5 0 0 1 7 0v4"/>', sb or None) }}
       {% endif %}

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block titulo %}{{ c.numero }}{% endblock %}
+{% block contenido %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/cotizacion.css') }}">
+<div class="cabecera">
+  <div><a class="volver" href="{{ url_for('cotizaciones') }}">← Cotizaciones</a>
+    <h1>{{ c.numero }} <span class="etq {{ ESTADOS_COT[c.estado][1] }} etq-h1">{{ ESTADOS_COT[c.estado][0] }}</span></h1>
+    <p>{{ c.nombre }} · {{ c.total|soles }}</p></div>
+  <div class="acciones">
+    {% if c.estado_base != 'aceptada' %}<a class="btn sec" href="{{ url_for('cotizacion_editar', cid=c.id) }}">Editar</a>{% endif %}
+    <a class="btn sec" href="{{ url_for('cotizacion_nueva', copiar=c.id) }}">Duplicar</a>
+    <a class="btn sec" href="{{ url_for('cotizacion_publica', token=c.token, imprimir=1) }}" target="_blank">PDF / Imprimir</a>
+  </div>
+</div>
+<div class="cot-ver">
+  {% include "_cotizacion_hoja.html" %}
+  <aside>
+    <section class="bloque">
+      <h2>Enviar al cliente</h2>
+      {% if whatsapp %}<a class="btn ancho" href="{{ whatsapp }}" target="_blank" rel="noopener" onclick="marcar('enviada')">Enviar por WhatsApp</a>
+      {% else %}<p class="ayuda">Agrega su teléfono para enviarla por WhatsApp.</p>{% endif %}
+      <button class="btn sec ancho" id="bEnlace">Copiar enlace</button>
+      <p class="ayuda">{{ 'Al enviarla o copiar el enlace pasa a «Enviada» y el cliente ya puede abrirla.' if c.estado_base == 'borrador' else 'Cualquier persona con el enlace puede ver esta cotización.' }}</p>
+    </section>
+    <section class="bloque">
+      <h2>Respuesta</h2>
+      {% if c.estado_base != 'aceptada' %}<button class="btn sec ancho" onclick="marcar('aceptada', true)">Marcar aceptada</button>{% endif %}
+      {% if c.estado_base != 'rechazada' %}<button class="btn sec ancho" onclick="marcar('rechazada', true)">Marcar rechazada</button>{% endif %}
+      {% if c.estado_base in ('aceptada', 'rechazada') %}<button class="btn sec ancho" onclick="marcar('enviada', true)">Volver a «Enviada»</button>{% endif %}
+      {% if c.estado_base == 'aceptada' %}<a class="btn ancho" href="{{ url_for('reservas', crear=1, cliente=c.cliente_id) }}">Crear reserva</a>
+      <p class="ayuda">La cotización no aparta los espacios: crea la reserva para bloquear la fecha.</p>{% endif %}
+    </section>
+    {% if c.estado_base == 'borrador' %}<form method="post" action="{{ url_for('cotizacion_eliminar', cid=c.id) }}" onsubmit="return confirm('¿Eliminar este borrador? No se puede deshacer.')">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn peligro chico">Eliminar borrador</button></form>{% endif %}
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const BASE = {{ c.estado_base|tojson }}, ENLACE = {{ enlace|tojson }};
+async function marcar(e, forzar) {
+  if (!forzar && BASE !== 'borrador') return;      // reenviar no cambia una respuesta ya registrada
+  try { await postJSON('/api/cotizaciones/{{ c.id }}/estado', { estado: e }); setTimeout(() => location.reload(), forzar ? 0 : 900); }
+  catch (x) { alert(x.message); }
+}
+document.getElementById('bEnlace').onclick = async ev => {
+  const b = ev.currentTarget;
+  try { await navigator.clipboard.writeText(ENLACE); b.textContent = '✓ Enlace copiado'; } catch { prompt('Copia el enlace:', ENLACE); }
+  marcar('enviada');
+};
+</script>
+{% endblock %}

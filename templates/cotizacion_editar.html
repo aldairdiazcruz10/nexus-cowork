@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block titulo %}{{ cot.numero if cot else 'Nueva cotización' }}{% endblock %}
+{% block contenido %}
+<div class="cabecera"><div>
+  <a class="volver" href="{{ url_for('cotizacion_detalle', cid=cot.id) if cot else url_for('cotizaciones') }}">← {{ cot.numero if cot else 'Cotizaciones' }}</a>
+  <h1>{{ 'Editar cotización' if cot else 'Nueva cotización' }}</h1></div></div>
+{% if datos.pedido %}<div class="alerta aviso">Pidió desde la web: {{ datos.pedido }}</div>{% endif %}
+<form id="fCot" class="cot-form" novalidate>
+  <section class="bloque">
+    <h2>Cliente</h2>
+    <div class="form-grid">
+      <div class="f cot-cli"><label for="cNombre">Nombre o empresa</label><input id="cNombre" maxlength="160" autocomplete="off" placeholder="Busca un cliente o escribe uno nuevo"><div class="cp-sug" id="cSug" hidden></div></div>
+      <div class="f"><label for="cDoc">DNI o RUC (opcional)</label><input id="cDoc" maxlength="20" inputmode="numeric"></div>
+      <div class="f"><label for="cTel">Teléfono</label><input id="cTel" maxlength="40" inputmode="tel"></div>
+      <div class="f"><label for="cEmail">Correo (opcional)</label><input id="cEmail" maxlength="160" type="email"></div>
+    </div>
+  </section>
+  <section class="bloque">
+    <h2>Paquete</h2>
+    <div class="f"><label for="cTitulo">Título (opcional)</label><input id="cTitulo" maxlength="160" placeholder="Ej.: Paquete capacitación para 30 personas"></div>
+    <div class="cot-agregar">
+      <select id="cCat" aria-label="Agregar del catálogo"><option value="">+ Agregar espacio o producto…</option></select>
+      <button type="button" class="btn sec" id="cLibre">+ Otro servicio</button>
+    </div>
+    <div class="cot-lineas" id="cLineas"></div>
+    <p class="vacio" id="cVacio">Agrega los espacios o servicios que incluye el paquete.</p>
+  </section>
+  <div class="cot-pie">
+    <section class="bloque">
+      <h2>Condiciones</h2>
+      <div class="form-grid">
+        <div class="f"><label for="cVence">Válida hasta</label><input type="date" id="cVence" min="{{ (cot.fecha if cot else hoy).isoformat() }}"></div>
+        <div class="f"><label for="cIgv">IGV</label><select id="cIgv">{% for k, v in tipos_igv.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+        <div class="f ancho"><label for="cCond">Notas para el cliente</label><textarea id="cCond" rows="3" maxlength="1000"></textarea></div>
+      </div>
+    </section>
+    <section class="bloque cot-tot">
+      <h2>Resumen</h2>
+      <div><span>Subtotal</span><b id="tSub"></b></div>
+      <div><label for="cDesc">Descuento</label><span class="cot-desc"><input type="number" id="cDesc" min="0" step="0.01"><select id="cDescT" aria-label="Tipo de descuento"><option value="monto">S/</option><option value="porc">%</option></select></span></div>
+      <div id="tIgvF"><span id="tIgvL"></span><b id="tIgv"></b></div>
+      <div class="gran"><span>Total</span><b id="tTot"></b></div>
+      <div class="dlg-error" id="cError" role="alert" hidden></div>
+      <button class="btn ancho" id="cGuardar">Guardar cotización</button>
+    </section>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const D = {{ datos|tojson }}, CAT = {{ catalogo|tojson }}, UNI = {{ unidades|tojson }};
+  const URL_G = {{ ('/api/cotizaciones/%d' % cot.id if cot else '/api/cotizaciones')|tojson }};
+  const $ = id => document.getElementById(id), num = v => parseFloat(v) || 0, r2 = v => Math.round((v + Number.EPSILON) * 100) / 100;
+  const soles = v => 'S/ ' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let clienteId = D.cliente_id || null;
+  [['cNombre', 'nombre'], ['cDoc', 'documento'], ['cTel', 'telefono'], ['cEmail', 'email'], ['cTitulo', 'titulo'], ['cVence', 'vence'], ['cCond', 'condiciones'], ['cIgv', 'igv'], ['cDescT', 'descuento_tipo']]
+    .forEach(([i, k]) => { $(i).value = D[k] || ''; });
+  $('cDesc').value = D.descuento || '';
+
+  // ---------- catálogo
+  const grupos = {};
+  CAT.forEach((p, i) => {
+    if (!grupos[p.grupo]) { grupos[p.grupo] = document.createElement('optgroup'); grupos[p.grupo].label = p.grupo; $('cCat').appendChild(grupos[p.grupo]); }
+    grupos[p.grupo].appendChild(new Option(`${p.nombre} · por ${p.unidad} · ${p.precio ? soles(p.precio) : 'sin precio'}`, i));
+  });
+  $('cCat').onchange = () => { const p = CAT[$('cCat').value]; $('cCat').value = ''; if (p) linea({ descripcion: p.nombre, unidad: p.unidad, cantidad: 1, precio: p.precio || '' }, p.precio ? '.l-cant' : '.l-precio'); };
+  $('cLibre').onclick = () => linea({ descripcion: '', unidad: 'servicio', cantidad: 1, precio: '' }, '.l-desc');
+
+  // ---------- líneas
+  function linea(x, foco) {
+    const f = document.createElement('div'); f.className = 'cot-linea';
+    f.innerHTML = `<label class="l-d"><small>Descripción</small><input class="l-desc" maxlength="255" placeholder="Ej.: Coffee break"></label>
+      <label><small>Cantidad</small><input class="l-cant" type="number" min="0" step="0.5"></label>
+      <label><small>Unidad</small><select class="l-uni"></select></label>
+      <label><small>Precio S/</small><input class="l-precio" type="number" min="0" step="0.01" placeholder="0.00"></label>
+      <span class="l-imp"><small>Importe</small><b></b></span>
+      <button type="button" class="btn-ico" title="Quitar línea" aria-label="Quitar línea">✕</button>`;
+    UNI.forEach(u => f.querySelector('.l-uni').appendChild(new Option(u, u)));
+    f.querySelector('.l-desc').value = x.descripcion; f.querySelector('.l-cant').value = x.cantidad;
+    f.querySelector('.l-uni').value = x.unidad; f.querySelector('.l-precio').value = x.precio;
+    f.querySelector('button').onclick = () => { f.remove(); calcular(); };
+    $('cLineas').appendChild(f); calcular();
+    if (foco) { const i = f.querySelector(foco); i.focus(); i.select(); }
+  }
+  const filas = () => [...document.querySelectorAll('.cot-linea')];
+  function calcular() {
+    let sub = 0;
+    filas().forEach(f => { const v = r2(num(f.querySelector('.l-cant').value) * num(f.querySelector('.l-precio').value)); sub += v; f.querySelector('.l-imp b').textContent = soles(v); });
+    sub = r2(sub);
+    const d = Math.min(sub, r2($('cDescT').value === 'porc' ? sub * num($('cDesc').value) / 100 : num($('cDesc').value)));
+    const base = r2(sub - d), igv = $('cIgv').value;
+    const imp = igv === 'mas' ? r2(base * .18) : igv === 'incluido' ? r2(base - base / 1.18) : 0;
+    $('cVacio').hidden = !!filas().length;
+    $('tSub').textContent = soles(sub); $('tIgvF').hidden = igv === 'no';
+    $('tIgvL').textContent = igv === 'mas' ? 'IGV (18 %)' : 'Incluye IGV (18 %)'; $('tIgv').textContent = soles(imp);
+    $('tTot').textContent = soles(igv === 'mas' ? r2(base + imp) : base);
+  }
+  $('fCot').addEventListener('input', () => { $('cError').hidden = true; calcular(); });
+  (D.items || []).forEach(x => linea(x)); calcular();
+
+  // ---------- buscar cliente ya registrado
+  let t, pedido = 0;
+  $('cNombre').addEventListener('input', () => {
+    clienteId = null; clearTimeout(t); const q = $('cNombre').value.trim(), n = ++pedido;
+    if (q.length < 2) { $('cSug').hidden = true; return; }
+    t = setTimeout(async () => {
+      let l = []; try { l = (await (await fetch('/api/clientes?q=' + encodeURIComponent(q))).json()).clientes || []; } catch {}
+      if (n !== pedido) return;
+      $('cSug').innerHTML = '';
+      l.forEach(c => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'cp-item';
+        b.innerHTML = '<span class="cp-av"></span><span class="cp-info"><b></b><small></small></span>';
+        b.querySelector('.cp-av').textContent = c.iniciales; b.querySelector('b').textContent = c.nombre;
+        b.querySelector('small').textContent = `${c.tipo_doc} ${c.documento || ''}`;
+        b.onclick = () => { clienteId = c.id; $('cNombre').value = c.nombre; $('cDoc').value = c.documento || ''; $('cTel').value = c.telefono || ''; $('cEmail').value = c.email || ''; $('cSug').hidden = true; };
+        $('cSug').appendChild(b);
+      });
+      $('cSug').hidden = !l.length;
+    }, 180);
+  });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('.cot-cli')) $('cSug').hidden = true; });
+
+  $('fCot').onsubmit = async e => {
+    e.preventDefault();
+    const b = $('cGuardar'); b.disabled = true; $('cError').hidden = true;
+    try {
+      const j = await postJSON(URL_G, {
+        cliente_id: clienteId, nombre: $('cNombre').value, documento: $('cDoc').value, telefono: $('cTel').value, email: $('cEmail').value,
+        titulo: $('cTitulo').value, vence: $('cVence').value, igv: $('cIgv').value, condiciones: $('cCond').value,
+        descuento: $('cDesc').value, descuento_tipo: $('cDescT').value,
+        items: filas().map(f => ({ descripcion: f.querySelector('.l-desc').value, cantidad: f.querySelector('.l-cant').value, unidad: f.querySelector('.l-uni').value, precio: f.querySelector('.l-precio').value })),
+      });
+      location.href = j.url;
+    } catch (x) { $('cError').textContent = x.message; $('cError').hidden = false; b.disabled = false; }
+  };
+})();
+</script>
+{% endblock %}

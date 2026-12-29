@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+  <title>{{ c.numero }} - Nexus Cowork</title>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&family=Ubuntu:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cotizacion.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='img/logo.png') }}">
+</head>
+<body class="cot-pub">
+{% if c.estado == 'vencida' %}<p class="cot-aviso">Esta cotización venció el {{ c.vence|f }}. Escríbenos para actualizarla.</p>{% endif %}
+{% include "_cotizacion_hoja.html" %}
+<div class="cot-bot">
+  <button onclick="print()">Descargar PDF / Imprimir</button>
+  <a href="{{ wa_link(ajustes().whatsapp, 'Hola, escribo por la cotización ' ~ c.numero) }}">Responder por WhatsApp</a>
+</div>
+{% if request.args.get('imprimir') %}<script>addEventListener('load', () => setTimeout(print, 300));</script>{% endif %}
+</body>
+</html>

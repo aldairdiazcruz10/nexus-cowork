@@ -1,0 +1,28 @@
+{# Hoja de la cotización: la misma en el sistema, en el enlace del cliente y en el PDF #}
+{% set a = ajustes() %}
+<article class="hoja">
+  <header>
+    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="Nexus Cowork">
+    <div><small>Cotización</small><b>{{ c.numero }}</b></div>
+  </header>
+  <div class="hoja-datos">
+    <div><small>Para</small><b>{{ c.nombre }}</b>{% if c.documento %}<span>{{ {8: 'DNI', 11: 'RUC'}.get(c.documento|length, 'Doc.') }} {{ c.documento }}</span>{% endif %}{% if c.telefono %}<span>{{ c.telefono }}</span>{% endif %}{% if c.email %}<span>{{ c.email }}</span>{% endif %}</div>
+    <div><small>Fecha</small><b>{{ c.fecha|f }}</b><small>Válida hasta</small><b>{{ c.vence|f }}</b></div>
+  </div>
+  {% if c.titulo %}<h2>{{ c.titulo }}</h2>{% endif %}
+  <table>
+    <thead><tr><th>Descripción</th><th class="num">Cantidad</th><th class="num">Precio</th><th class="num">Importe</th></tr></thead>
+    <tbody>{% for i in c.items %}<tr><td>{{ i.descripcion }}</td>
+      <td class="num">{{ '%g'|format(i.cantidad|float) }} {{ i.unidad if i.cantidad == 1 else {'mes': 'meses', 'unidad': 'unidades'}.get(i.unidad, i.unidad ~ 's') }}</td>
+      <td class="num">{{ i.precio|soles }}</td><td class="num">{{ i.importe|soles }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <dl>
+    {% if c.descuento_monto or c.igv == 'mas' %}<div><dt>Subtotal</dt><dd>{{ c.subtotal|soles }}</dd></div>{% endif %}
+    {% if c.descuento_monto %}<div><dt>Descuento{% if c.descuento_tipo == 'porc' %} ({{ '%g'|format(c.descuento|float) }} %){% endif %}</dt><dd>− {{ c.descuento_monto|soles }}</dd></div>{% endif %}
+    {% if c.igv == 'mas' %}<div><dt>IGV (18 %)</dt><dd>{{ c.igv_monto|soles }}</dd></div>{% endif %}
+    <div class="gran"><dt>Total</dt><dd>{{ c.total|soles }}</dd></div>
+    {% if c.igv == 'incluido' %}<div class="nota"><dt>Incluye IGV (18 %)</dt><dd>{{ c.igv_monto|soles }}</dd></div>{% endif %}
+  </dl>
+  {% if c.condiciones %}<section><small>Condiciones</small><p>{{ c.condiciones }}</p></section>{% endif %}
+  <footer>{{ a.direccion }}{% if a.whatsapp %} · WhatsApp +{{ a.whatsapp }}{% endif %}{% if a.email %} · {{ a.email }}{% endif %}</footer>
+</article>
