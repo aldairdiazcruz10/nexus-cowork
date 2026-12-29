@@ -540,6 +540,8 @@ button.pc:hover{transform:scale(1.12)}
 .app.plegado{grid-template-columns:72px 1fr}
 .lateral{background:#fff;color:#3c4043;border-right:1px solid #eceef1;padding:14px 12px 14px;overflow-y:auto;overflow-x:hidden}
 .lat-top{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 18px;min-height:44px}
+.lat-top,.lateral .nav,.lateral .yo{flex-shrink:0}   /* en pantallas bajas el menú se desplaza, no se encoge */
+.lateral{scrollbar-width:thin;scrollbar-color:#d5d8dd transparent}
 .lateral .marca{background:none;padding:0 6px;margin:0;border-radius:0;display:flex;align-items:center}
 .lateral .marca .logo-grande{width:124px;display:block;mix-blend-mode:multiply}
 .logo-mini{display:none;width:38px;height:38px;border-radius:10px;background:var(--amarillo);color:#1f1f1f;font-family:"Ubuntu",sans-serif;font-weight:700;font-size:20px;place-items:center}
