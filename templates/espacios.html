@@ -17,7 +17,8 @@
 {% set fotos = fotos_de(espacios|map(attribute='id')|list) %}
 <div class="espacios-grid">
 {% for e in espacios %}
-  <article class="espacio {{ '' if e.activo else 'inactivo' }}" data-modo="{{ 'reservable' if e.reservable else 'mes' }}">
+  {% set bloqueada = e.activo and e.reservable and estados[e.id][0] == 'bloq' %}
+  <article class="espacio {{ '' if e.activo else 'inactivo' }} {{ 'bloqueada' if bloqueada }}" data-modo="{{ 'reservable' if e.reservable else 'mes' }}">
     {% if fotos.get(e.id) %}<div class="esp-foto"><img src="{{ fotos[e.id][0] }}" alt="{{ e.nombre }}" loading="lazy">{% if fotos[e.id]|length > 1 %}<span>{{ fotos[e.id]|length }} fotos</span>{% endif %}</div>{% endif %}
     <div class="esp-top">
       {{ icono(e.tipo) }}
@@ -52,7 +53,8 @@
         {% elif e.precio_txt %}{{ e.precio_txt }} <small>/ {{ e.unidad }}</small>{% else %}<small>Precio por definir</small>{% endif %}
       </div>
       <div class="acciones">
-        {% if e.activo and e.reservable %}<a class="btn chico" href="{{ url_for('reservas', espacio=e.id, crear=1) }}">Reservar</a>
+        {% if bloqueada %}<button class="btn chico btn-bloq" disabled title="Alquilada por mes: no se puede reservar">🔒 Bloqueada</button>
+        {% elif e.activo and e.reservable %}<a class="btn chico" href="{{ url_for('reservas', espacio=e.id, crear=1) }}">Reservar</a>
         {% elif e.activo %}<span class="esp-nota">Consulta en recepción</span>{% endif %}
       </div>
     </div>
