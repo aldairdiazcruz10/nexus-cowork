@@ -27,6 +27,16 @@
       <div id="listaEspacios"></div>
     </div>
 
+    <div class="cal-filtros cal-estados">
+      <div class="cal-filtros-head">Colores</div>
+      {% if yo.es_admin %}
+      <span><i style="background:#2e7d4f"></i>Pagada completa</span>
+      <span><i style="background:#ffd43b"></i>Falta pagar (todo o una parte)</span>
+      {% endif %}
+      <span><i style="background:#c4c9d1"></i>Cumplida</span>
+      {% if yo.es_admin %}<span><i style="background:#5b8def"></i>Sin costo / uso interno</span>{% endif %}
+    </div>
+
     <a class="cal-lista" href="{{ url_for('reservas_lista') }}">
       <svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       Ver como lista

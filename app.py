@@ -452,7 +452,7 @@ def espacios_reservables():
             if e.reservable]
 
 
-def validar_reserva(espacio, fecha, ini, fin, excluir_id=None):
+def validar_reserva(espacio, fecha, ini, fin, excluir_id=None, ya_empezo=False):
     """Devuelve un mensaje de error o None si la reserva es válida."""
     if not espacio or not espacio.activo:
         return "Ese espacio no está disponible."
@@ -466,7 +466,7 @@ def validar_reserva(espacio, fecha, ini, fin, excluir_id=None):
         return f"El horario de atención es de {h_ini:02d}:00 a {h_fin:02d}:00."
     if fecha.weekday() == 6 and not domingo:
         return "Los domingos el cowork está cerrado."
-    if datetime.combine(fecha, ini) < datetime.now() - timedelta(minutes=5):
+    if not ya_empezo and datetime.combine(fecha, ini) < datetime.now() - timedelta(minutes=5):
         return "No puedes reservar en una fecha u hora que ya pasó."
     q = Reserva.query.filter(
         Reserva.espacio_id == espacio.id, Reserva.fecha == fecha,
@@ -787,6 +787,12 @@ def api_reserva_editar(rid):
     error = validar_reserva(espacio, fecha, ini, fin, excluir_id=r.id) if movio else None
     if error:
         return {"error": error}, 409
+    # si se cobraba la tarifa normal y cambia la duración o el espacio, el total se recalcula
+    # (nunca por debajo de lo ya pagado); los montos puestos a mano se respetan
+    if movio and "monto" not in d and r.monto is not None \
+            and abs(float(r.monto) - r.espacio.precio_sugerido(r.horas)) < 0.01:
+        horas = (datetime.combine(fecha, fin) - datetime.combine(fecha, ini)).seconds / 3600
+        r.monto = max(round(espacio.precio_sugerido(horas), 2), r.pagado_total)
     r.espacio_id, r.fecha, r.hora_inicio, r.hora_fin = espacio.id, fecha, ini, fin
     if "nota" in d:
         r.nota = (d.get("nota") or "").strip()[:255]
@@ -819,6 +825,36 @@ def api_reserva_ver(rid):
         return {"error": "La reserva no existe."}, 404
     if r.usuario_id != g.usuario.id and not g.usuario.es_admin:
         return {"error": "No puedes ver esta reserva."}, 403
+    return {"reserva": reserva_json(r)}
+
+
+@app.route("/api/reservas/<int:rid>/ampliar", methods=["POST"])
+@solo_admin
+def api_reserva_ampliar(rid):
+    """Extiende la hora de fin (aunque la reserva ya haya empezado) y suma el costo extra al total."""
+    r = db.session.get(Reserva, rid)
+    if not r or r.estado != "confirmada":
+        return {"error": "La reserva no existe o está cancelada."}, 404
+    if r.fecha < date.today():
+        return {"error": "Solo se pueden ampliar reservas de hoy o futuras."}, 409
+    d = request.get_json(silent=True) or {}
+    try:
+        fin = parse_hora(d["hora_fin"])
+        extra = round(float(d.get("extra") or 0), 2)
+    except (KeyError, ValueError, TypeError):
+        return {"error": "Revisa la nueva hora de fin y el costo extra."}, 400
+    if not 0 <= extra < 1_000_000:
+        return {"error": "Escribe un costo extra válido."}, 400
+    if fin <= r.hora_fin:
+        return {"error": f"La nueva hora debe ser después de las {r.hora_fin:%H:%M}."}, 400
+    error = validar_reserva(r.espacio, r.fecha, r.hora_inicio, fin, excluir_id=r.id, ya_empezo=True)
+    if error:
+        return {"error": error}, 409
+    r.monto = round((r.total or 0) + extra, 2)
+    r.hora_fin = fin
+    r.sincronizar_pago()
+    db.session.commit()
+    db.session.refresh(r)
     return {"reserva": reserva_json(r)}
 
 

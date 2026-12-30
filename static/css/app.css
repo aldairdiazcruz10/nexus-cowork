@@ -976,3 +976,13 @@ th.num,td.num{text-align:right;white-space:nowrap}
 .cot-ver aside .btn.ancho{margin-top:8px}
 @media (max-width:980px){.cot-pie,.cot-ver{grid-template-columns:1fr}}
 @media (max-width:760px){.cot-linea{grid-template-columns:1fr 1fr 1fr}.cot-linea .l-d{grid-column:1/-1}.l-imp{grid-column:1/3;text-align:left}.l-imp small{display:none}.cot-linea .btn-ico{justify-self:end}}
+
+/* calendario: colores por estado y ampliar horas */
+.cal-estados{margin-bottom:14px}
+.cal-estados span{display:flex;align-items:center;gap:12px;padding:4px 8px;font-size:12.5px;color:#3c4043}
+.cal-estados i{width:14px;height:14px;border-radius:4px;flex:none}
+.pop-ampliar{margin-top:10px}
+.pop-ampliar form:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.pop-ampliar label{flex:1;min-width:110px;font-size:11.5px;font-weight:600;color:#5f6368}
+.pop-ampliar select,.pop-ampliar input{display:block;width:100%;height:34px;margin-top:3px;border:1px solid #dadce0;border-radius:6px;padding:0 8px;font:inherit;font-size:13px;color:#1f1f1f;background:#fff}
+.am-error{flex-basis:100%;color:#a12a2a;font-size:12.5px;font-weight:600}

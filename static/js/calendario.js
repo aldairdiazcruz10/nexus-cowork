@@ -51,6 +51,18 @@
   const espacioPorId = id => CAL.espacios.find(e => e.id === id);
   const colorTexto = hex => { const n = parseInt(hex.slice(1), 16); const r = n >> 16, g = (n >> 8) & 255, b = n & 255; return (0.299 * r + 0.587 * g + 0.114 * b) > 165 ? '#1f1f1f' : '#fff'; };
 
+  // ------------------------------------------------------------ color según el estado
+  // verde: pagada · amarillo: falta cobrar (aunque ya haya terminado) · gris: cumplida · azul: sin costo
+  const ESTADOS = { pagada: ['#2e7d4f', 'Pagada completa'], debe: ['#ffd43b', 'Falta pagar'], cumplida: ['#c4c9d1', 'Cumplida'], libre: ['#5b8def', 'Sin costo'] };
+  const terminada = e => { const d = parse(e.fecha); d.setHours(0, aMin(e.fin)); return d <= new Date(); };
+  function estadoDe(e) {
+    if (CAL.esAdmin && (e.estado_pago === 'pendiente' || e.estado_pago === 'parcial')) return 'debe';
+    if (terminada(e)) return 'cumplida';
+    if (!CAL.esAdmin) return null;                 // los demás usuarios no ven pagos: queda el color del espacio
+    return e.estado_pago === 'pagado' ? 'pagada' : 'libre';
+  }
+  const colorDe = e => ESTADOS[estadoDe(e)]?.[0] || e.color;
+
   // ------------------------------------------------------------ API
   async function api(url, datos) {
     const op = datos === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': CAL.csrf }, body: JSON.stringify(datos) };
@@ -302,7 +314,7 @@
     const ancho = n === 1 ? 100 : (col === n - 1 ? 100 - izq : Math.min(100 / n * 1.7, 100 - izq));
     Object.assign(d.style, { top: top + 'px', height: alto + 'px', left: `calc(${izq}% + 1px)`, width: `calc(${ancho}% - ${col === n - 1 ? 8 : 3}px)`, zIndex: 2 + col });
     if (n > 1 && col > 0) d.classList.add('encima');
-    if (e.editable) { d.style.background = e.color; d.style.color = colorTexto(e.color); }
+    if (e.editable) { const c = colorDe(e); d.style.background = c; d.style.color = colorTexto(c); }
     else d.style.setProperty('--c', e.color);
     const corto = b - a < 45;
     const tit = esc(e.titulo);
@@ -310,7 +322,7 @@
       ? `<div class="ev-l1"><b>${tit}</b>, ${aHora(a)}</div>`
       : `<div class="ev-l1"><b>${tit}</b></div><div class="ev-l2">${aHora(a)} – ${aHora(b)}</div><div class="ev-l2">${esc(e.espacio)}</div>`;
     if (CAL.esAdmin && (e.estado_pago === 'pendiente' || e.estado_pago === 'parcial')) d.classList.add(e.estado_pago === 'parcial' ? 'parcial' : 'impago');
-    d.title = `${e.titulo} · ${e.espacio} · ${aHora(a)}–${aHora(b)}${CAL.esAdmin && e.estado_pago === 'pendiente' ? ' · sin pagar' : CAL.esAdmin && e.estado_pago === 'parcial' ? ` · falta S/ ${e.saldo.toFixed(2)}` : ''}`;
+    d.title = `${e.titulo} · ${e.espacio} · ${aHora(a)}–${aHora(b)}${CAL.esAdmin && e.estado_pago === 'pendiente' ? ' · sin pagar' : CAL.esAdmin && e.estado_pago === 'parcial' ? ` · falta S/ ${e.saldo.toFixed(2)}` : estadoDe(e) ? ` · ${ESTADOS[estadoDe(e)][1].toLowerCase()}` : ''}`;
     d.tabIndex = 0;
     d.onkeydown = k => { if (k.key === 'Enter') abrirPop(e, d); };
     const futuro = e.editable && !esPasado(e.fecha, e.inicio);
@@ -429,7 +441,7 @@
       const max = delDia.length > 3 ? 2 : 3;
       delDia.slice(0, max).forEach(e => {
         const chip = el('button', 'cm-ev' + (e.editable ? '' : ' ajena'));
-        chip.innerHTML = `<i style="background:${e.color}"></i><span class="h">${e.inicio}</span><span class="t">${esc(e.titulo === 'Mi reserva' || e.titulo === 'Reservado' ? e.espacio : e.titulo + ' · ' + e.espacio)}</span>`;
+        chip.innerHTML = `<i style="background:${colorDe(e)}"></i><span class="h">${e.inicio}</span><span class="t">${esc(e.titulo === 'Mi reserva' || e.titulo === 'Reservado' ? e.espacio : e.titulo + ' · ' + e.espacio)}</span>`;
         chip.onclick = ev => { ev.stopPropagation(); abrirPop(e, chip); };
         c.appendChild(chip);
       });
@@ -465,7 +477,7 @@
     const fila = (ico, html) => `<div class="pop-fila"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${ico}</svg><div>${html}</div></div>`;
     const esp = espacioPorId(e.espacio_id);
     $('#popCuerpo').innerHTML = `
-      <div class="pop-tit"><i style="background:${e.color}"></i><div><h3>${esc(e.espacio)}</h3>
+      <div class="pop-tit"><i style="background:${colorDe(e)}"></i><div><h3>${esc(e.espacio)}</h3>
         <p>${fechaLarga(d)} · ${e.inicio} – ${e.fin}</p></div></div>
       ${e.cliente ? fila('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>', (e.cliente_data ? `<a class="link-negro" href="/clientes/${e.cliente_data.id}">${esc(e.cliente)}</a>` : esc(e.cliente)) + (e.documento ? `<small class="sub">${esc(e.documento)}${e.cliente_data?.telefono ? ' · ' + esc(e.cliente_data.telefono) : ''}</small>` : '') + (e.propia ? ' <span class="pop-tag">Tú</span>' : '')) : fila('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 'Reservado por otro miembro')}
       ${fila('<path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6"/>', `${esc(e.tipo)}${esp ? ` · ${esp.capacidad} ${esp.capacidad === 1 ? 'persona' : 'personas'}` : ''}`)}
@@ -473,6 +485,7 @@
       ${CAL.esAdmin && (e.total || e.cliente_data) ? `<div class="pop-pago ${e.estado_pago}"><div><b>${({ pagado: 'Pagado', parcial: 'Pago parcial', pendiente: 'Sin pagar', sin_costo: 'Sin monto' })[e.estado_pago] || ''}</b>
         <small>${e.estado_pago === 'parcial' ? `Pagó S/ ${e.pagado_total.toFixed(2)} · falta S/ ${e.saldo.toFixed(2)}` : e.estado_pago === 'pagado' ? `${e.pagos.length} ${e.pagos.length === 1 ? 'pago' : 'pagos'}${e.metodo ? ' · ' + esc(e.metodo) : ''}` : e.saldo ? `Falta S/ ${e.saldo.toFixed(2)}` : ''}</small></div>
         <button class="btn chico ${e.saldo ? '' : 'sec'}" id="popPagos">${e.saldo ? 'Registrar pago' : 'Ver pagos'}</button></div>` : ''}`;
+    if (CAL.esAdmin && e.fecha >= ymd(hoy()) && aMin(e.fin) < H_FIN * 60) $('#popCuerpo').appendChild(cajaAmpliar(e, esp));
     if (CAL.esAdmin && e.acceso) {
       const ac = e.acceso, box = el('div', 'pop-acceso ' + ac.estado);
       box.innerHTML = `<div class="pa-top"><span>Acceso del cliente</span><em>${esc(ac.estado_txt)}</em></div>
@@ -492,6 +505,33 @@
     if (esMovil()) { x = (innerWidth - w) / 2; y = innerHeight - h - 16; }
     Object.assign(pop.style, { left: x + 'px', top: y + 'px' });
     pop.focus({ preventScroll: true });
+  }
+  // ampliar horas: suma el costo extra al total, así la reserva vuelve a amarillo hasta que lo paguen
+  function cajaAmpliar(e, esp) {
+    const box = el('div', 'pop-ampliar', `<button type="button" class="btn sec chico" id="amAbrir">Ampliar horas</button>
+      <form id="amForm" hidden><label>Nueva hora de fin<select id="amFin"></select></label>
+        <label>Costo extra (S/)<input type="number" id="amExtra" min="0" step="0.01"></label>
+        <button class="btn chico">Ampliar</button><p class="am-error" id="amError" hidden></p></form>`);
+    const q = s => box.querySelector(s), fin = aMin(e.fin);
+    for (let m = fin + PASO; m <= H_FIN * 60; m += PASO) q('#amFin').appendChild(new Option(`${aHora(m)} (+${m - fin < 60 ? m - fin + ' min' : +((m - fin) / 60).toFixed(2) + ' h'})`, aHora(m)));
+    q('#amFin').value = aHora(Math.min(fin + 60, H_FIN * 60));
+    const precio = () => { q('#amExtra').value = (esp?.modalidad === 'hora' ? esp.precio * (aMin(q('#amFin').value) - fin) / 60 : 0).toFixed(2); };
+    precio(); q('#amFin').onchange = precio;
+    q('#amAbrir').onclick = () => {
+      q('#amAbrir').hidden = true; q('#amForm').hidden = false;
+      const r = pop.getBoundingClientRect(); if (r.bottom > innerHeight - 12) pop.style.top = Math.max(12, innerHeight - r.height - 12) + 'px';
+      q('#amFin').focus();
+    };
+    q('#amForm').onsubmit = async ev => {
+      ev.preventDefault();
+      const b = q('#amForm button'); b.disabled = true;
+      try {
+        const j = await api(`/api/reservas/${e.id}/ampliar`, { hora_fin: q('#amFin').value, extra: q('#amExtra').value });
+        cerrarPop(); toast(`Ampliada hasta las ${j.reserva.fin}` + (j.reserva.saldo ? ` · falta S/ ${j.reserva.saldo.toFixed(2)}` : ''));
+        cargar();
+      } catch (err) { q('#amError').textContent = err.message; q('#amError').hidden = false; b.disabled = false; }
+    };
+    return box;
   }
   function botonIco(t, path, fn) {
     const b = el('button', 'ico-btn', `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`);
@@ -586,8 +626,10 @@
     }
 
     if (fMonto) {
-      montoManual = editando && datos.monto != null;
-      fMonto.value = montoManual ? datos.monto : '';
+      // si se cobró la tarifa normal, el total sigue a las horas; un monto puesto a mano se respeta
+      const es = espacioPorId(datos.espacio_id), tarifa = es && es.precio * (es.modalidad === 'hora' ? (aMin(datos.fin) - aMin(datos.inicio)) / 60 : 1);
+      montoManual = !!editando && datos.monto != null && !(tarifa > 0 && Math.abs(datos.monto - tarifa) < 0.01);
+      fMonto.value = editando && datos.monto != null ? datos.monto : '';
       fAcuenta.value = ''; fMetodo.value = fMetodo.options[0].value;
       $('#cobroNuevo').hidden = !!editando; $('#cobroEdit').hidden = !editando;
       if (editando) {
